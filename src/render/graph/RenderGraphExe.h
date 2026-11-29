@@ -12,7 +12,9 @@ class RenderGraphExe
 {
 public:
     void execute(RenderContext* context, RenderData::Dictionary& dictionary, glm::uvec2 defaultTexDims);
-    void renderUI(const PassEditorContext& context, Gui::Widgets& widgets, RenderPassOptions& options);
+    void renderUI(
+        const PassEditorContext& context, Gui::Widgets& widgets, RenderPassOptions& options
+    );
     [[nodiscard]] rhi::ComPtr<rhi::IResource> getResource(const std::string& name) const;
     [[nodiscard]] rhi::ComPtr<rhi::IResource> getOutput(size_t index) const
     {

@@ -17,5 +17,7 @@ struct PassEditorContext
 
 namespace pass_editor
 {
-void draw(const RenderPass& pass, const PassEditorContext& context, Gui::Widgets& widgets, RenderPassOptions& options);
+void draw(
+    const RenderPass& pass, const PassEditorContext& context, Gui::Widgets& widgets, RenderPassOptions& options
+);
 }

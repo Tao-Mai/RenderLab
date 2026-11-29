@@ -42,6 +42,7 @@ SceneUpdateFlags GpuScene::update(
         previousObjects.clear();
         meshSpans.clear();
         materialAssetRevision.reset();
+        previousCamera.reset();
         acceleration.invalidate();
         emissive.invalidate();
         geometryBuffersDirty = true;
@@ -169,7 +170,9 @@ bool GpuScene::updateEnvironment(const Scene& source, rhi::ICommandEncoder& comm
 SceneUpdateFlags GpuScene::updateGlobals(const Camera& camera, glm::uvec2 extent)
 {
     const auto aspect = float(extent.x) / float(extent.y);
-    const bool cameraChanged = previousCamera != camera || cameraAspect != aspect;
+    const bool resetHistory = !previousCamera || cameraExtent != extent;
+    const bool cameraChanged = previousCamera != camera || cameraExtent != extent;
+    const auto previousViewProjection = cameraData.viewProjMat;
     if (cameraChanged)
     {
         const auto view = camera.viewMatrix();
@@ -184,9 +187,11 @@ SceneUpdateFlags GpuScene::updateGlobals(const Camera& camera, glm::uvec2 extent
             .cameraW     = camera.forward(),
         };
         previousCamera = camera;
-        cameraAspect   = aspect;
+        cameraExtent   = extent;
     }
 
+    // Advance every frame, including the first stationary frame after camera motion.
+    cameraData.prevViewProjMat = resetHistory ? cameraData.viewProjMat : previousViewProjection;
     lightCount = static_cast<uint32_t>(analytic.data().size());
 
     return cameraChanged ? SceneUpdateFlags::Camera : SceneUpdateFlags::None;

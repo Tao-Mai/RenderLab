@@ -55,7 +55,9 @@ public:
     [[nodiscard]] bool needsCompilation() const { return !mpExe || mRecompile; }
     void compile(RenderContext* context);
     void execute(RenderContext* context);
-    void renderUI(const PassEditorContext& context, Gui::Widgets& widgets, RenderPassOptions& options);
+    void renderUI(
+        const PassEditorContext& context, Gui::Widgets& widgets, RenderPassOptions& options
+    );
 
 private:
     friend class RenderGraphCompiler;

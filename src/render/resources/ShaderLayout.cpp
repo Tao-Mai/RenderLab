@@ -24,6 +24,7 @@ rhi::Format ShaderLayout::storageImageFormat(std::string_view name) const
         case SLANG_IMAGE_FORMAT_r32f: return rhi::Format::R32Float;
         case SLANG_IMAGE_FORMAT_r32ui: return rhi::Format::R32Uint;
         case SLANG_IMAGE_FORMAT_rg16f: return rhi::Format::RG16Float;
+        case SLANG_IMAGE_FORMAT_rg32f: return rhi::Format::RG32Float;
         case SLANG_IMAGE_FORMAT_rgba16f: return rhi::Format::RGBA16Float;
         case SLANG_IMAGE_FORMAT_rgba32f: return rhi::Format::RGBA32Float;
         case SLANG_IMAGE_FORMAT_rgba32ui: return rhi::Format::RGBA32Uint;

@@ -40,17 +40,10 @@ constexpr RenderPass::SettingsBinding bind()
             },
             .drawEditor = [](
                 const RenderPass& pass, const PassEditorContext& context, Gui::Widgets& widgets,
-                RenderPassOptions& options, bool reset
+                RenderPassOptions& options
             )
             {
                 auto& current = options.*Option;
-                if (reset)
-                {
-                    current = {};
-
-                    return;
-                }
-
                 auto edited = current;
                 if (Draw(widgets, edited, static_cast<const Pass&>(pass), context))
                     current = std::move(edited);

@@ -370,7 +370,9 @@ void RenderGraph::onSceneUpdates(RenderContext* context, SceneUpdateFlags update
         node.pPass->onSceneUpdates(context, updates);
 }
 
-void RenderGraph::renderUI(const PassEditorContext& context, Gui::Widgets& widgets, RenderPassOptions& options)
+void RenderGraph::renderUI(
+    const PassEditorContext& context, Gui::Widgets& widgets, RenderPassOptions& options
+)
 {
     if (mpExe)
         mpExe->renderUI(context, widgets, options);

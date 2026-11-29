@@ -2,8 +2,6 @@
 
 #include "render/graph/RenderPass.h"
 
-#include <imgui.h>
-
 void pass_editor::draw(
     const RenderPass& pass, const PassEditorContext& context, Gui::Widgets& widgets, RenderPassOptions& options
 )
@@ -16,7 +14,5 @@ void pass_editor::draw(
     if (!section)
         return;
 
-    const bool reset = ImGui::SmallButton("Reset settings");
-    ImGui::SetItemTooltip("Restore the default settings.");
-    draw(pass, context, widgets, options, reset);
+    draw(pass, context, widgets, options);
 }

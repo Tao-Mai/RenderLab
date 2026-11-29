@@ -4,8 +4,9 @@
 // Must match CameraData in ShaderData.h; column-major storage.
 struct CameraData
 {
-    float4x4 viewMat;      // Camera view matrix.
-    float4x4 viewProjMat;  // Camera view-projection matrix.
+    float4x4 viewMat;          // Camera view matrix.
+    float4x4 viewProjMat;      // Camera view-projection matrix.
+    float4x4 prevViewProjMat;  // Previous frame's view-projection matrix; no camera jitter is used.
 
     float3   posW;         // Camera world-space position.
     float    _padding0;

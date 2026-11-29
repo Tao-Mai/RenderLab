@@ -6,6 +6,7 @@
 #include <filesystem>
 #include <map>
 #include <string>
+#include <utility>
 
 struct Scene;
 struct SceneLayer;
@@ -35,6 +36,49 @@ struct RenderGraphSettings
     bool operator==(const RenderGraphSettings&) const = default;
 };
 
+struct RenderGraphConfiguration
+{
+    RenderGraphSettings parameters;
+    RenderPassOptions passes;
+
+    bool operator==(const RenderGraphConfiguration&) const = default;
+};
+
+struct RenderGraphConfigurations
+{
+    RenderGraphConfiguration minimal;
+    RenderGraphConfiguration restir;
+
+    [[nodiscard]] RenderGraphConfiguration& get(RenderGraphType type)
+    {
+        switch (type)
+        {
+        case RenderGraphType::Minimal: return minimal;
+        case RenderGraphType::Restir: return restir;
+        }
+
+        std::unreachable();
+    }
+
+    [[nodiscard]] const RenderGraphConfiguration& get(RenderGraphType type) const
+    {
+        switch (type)
+        {
+        case RenderGraphType::Minimal: return minimal;
+        case RenderGraphType::Restir: return restir;
+        }
+
+        std::unreachable();
+    }
+
+    bool operator==(const RenderGraphConfigurations&) const = default;
+};
+
+inline const RenderGraphConfigurations kDefaultRenderGraphConfigurations{
+    .minimal = {},
+    .restir = {},
+};
+
 struct Config
 {
     struct Editor
@@ -56,8 +100,7 @@ struct Config
     {
         RenderGraphType graph;
 
-        RenderGraphSettings parameters;
-        RenderPassOptions passes;
+        RenderGraphConfigurations graphs = kDefaultRenderGraphConfigurations;
     };
 
     std::filesystem::path assets;

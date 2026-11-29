@@ -11,13 +11,17 @@ void Renderer::renderUI(const PassEditorContext& input)
     Gui::Widgets widgets(ctx.config.editor.uiExpanded);
     widgets.dropdown("Render graph", settings.graph, {"Minimal", "ReSTIR"});
 
+    auto& configuration = settings.graphs.get(settings.graph);
+    const auto& defaults = kDefaultRenderGraphConfigurations.get(settings.graph);
     if (widgets.resetHeader("Graph"))
-        settings.parameters = {};
+        configuration = defaults;
 
-    widgets.checkbox("Enable accumulation", settings.parameters.accumulate);
-    widgets.checkbox("Enable HDR", settings.parameters.hdr);
-    widgets.dropdown("Post process", settings.parameters.postProcess, {"RenderLab", "Falcor"});
-    widgets.checkbox("Enable bloom", settings.parameters.bloom);
+    widgets.checkbox("Enable accumulation", configuration.parameters.accumulate);
+    widgets.checkbox("Enable HDR", configuration.parameters.hdr);
+    widgets.dropdown("Post process", configuration.parameters.postProcess, {"RenderLab", "Falcor"});
+    widgets.checkbox("Enable bloom", configuration.parameters.bloom);
 
-    mpRenderGraph->renderUI(input, widgets, settings.passes);
+    // The selected graph is built on the next render; do not edit it through the previous graph's passes.
+    if (settings.graph == appliedGraphType)
+        mpRenderGraph->renderUI(input, widgets, configuration.passes);
 }

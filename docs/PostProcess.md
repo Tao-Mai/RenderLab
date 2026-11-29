@@ -1,7 +1,10 @@
 # 后处理
 
-在 `Post process` 下拉框选择 `RenderLab` 或 `Falcor`。流程选择和 Pass 参数分别保存在
-`renderer.parameters` 与 `renderer.passes`。两套流程都由 `Enable HDR` 控制。 [应用配置](../config/config.json)
+在 `Post process` 下拉框选择 `RenderLab` 或 `Falcor`。Minimal 和 ReSTIR 的用户配置分别保存在
+`renderer.graphs.minimal` 与 `renderer.graphs.restir`，各自包含 `parameters`（流程选择）和 `passes`（Pass 参数）。
+两套后处理流程都由当前 graph 的 `Enable HDR` 控制。 [应用配置](../config/config.json)
+每个 graph 的默认配置集中在 [Config.h](../src/core/Config.h) 的 `kDefaultRenderGraphConfigurations`；
+Pass 参数属于各自 graph 的配置；仅提供 Graph 重置，恢复当前 graph 包含 Pass 参数在内的整套默认配置，不影响其他 graph。
 后处理读取场景的线性 HDR 颜色，编辑器 UI 在后处理之后绘制。
 
 ## Falcor 流程

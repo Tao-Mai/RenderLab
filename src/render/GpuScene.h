@@ -113,7 +113,7 @@ private:
     uint64_t                               meshAssetRevision = 0;
     std::optional<uint64_t>                materialAssetRevision;
     std::optional<Camera>                  previousCamera;
-    float                                  cameraAspect = 1.0f;
+    glm::uvec2                             cameraExtent{0};
 
     CameraData                  cameraData;
     uint32_t                    lightCount = 0;

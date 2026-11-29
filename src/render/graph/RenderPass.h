@@ -66,7 +66,9 @@ public:
     struct SettingsBinding
     {
         void (*apply)(RenderPass&, const RenderPassOptions&) = nullptr;
-        void (*drawEditor)(const RenderPass&, const PassEditorContext&, Gui::Widgets&, RenderPassOptions&, bool) = nullptr;
+        void (*drawEditor)(
+            const RenderPass&, const PassEditorContext&, Gui::Widgets&, RenderPassOptions&
+        ) = nullptr;
     };
 
     struct Description

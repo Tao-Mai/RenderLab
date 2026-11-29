@@ -8,7 +8,9 @@ void RenderGraphExe::execute(RenderContext* context, RenderData::Dictionary& dic
         entry.pass->execute(context, RenderData{entry.ports, resources, dictionary, defaultTexDims});
 }
 
-void RenderGraphExe::renderUI(const PassEditorContext& context, Gui::Widgets& widgets, RenderPassOptions& options)
+void RenderGraphExe::renderUI(
+    const PassEditorContext& context, Gui::Widgets& widgets, RenderPassOptions& options
+)
 {
     for (const auto& entry : passes)
         pass_editor::draw(*entry.pass, context, widgets, options);

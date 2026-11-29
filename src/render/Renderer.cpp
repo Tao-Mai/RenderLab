@@ -147,25 +147,28 @@ void Renderer::recordPresentation(
 std::shared_ptr<RenderGraph> Renderer::applyConfiguration()
 {
     const auto& settings = context().config.renderer;
+    const auto& configuration = settings.graphs.get(settings.graph);
     const bool graphChanged = settings.graph != appliedGraphType;
+    bool graphRebuilt = false;
     std::shared_ptr<RenderGraph> previousGraph;
-    if (!mpRenderGraph || graphChanged || settings.parameters != appliedGraphSettings)
+    if (!mpRenderGraph || graphChanged || configuration.parameters != appliedGraphSettings)
     {
-        auto candidate = kGraphBuilders[std::to_underlying(settings.graph)](device, settings.parameters);
+        auto candidate = kGraphBuilders[std::to_underlying(settings.graph)](device, configuration.parameters);
         if (!mpRenderGraph || graphChanged || !mpRenderGraph->hasSameTopology(*candidate))
         {
             candidate->setScene(&gpuScene);
             // Keep the old graph alive until compileGraph() waits for the queue.
             previousGraph = std::exchange(mpRenderGraph, std::move(candidate));
+            graphRebuilt = true;
         }
         appliedGraphType = settings.graph;
-        appliedGraphSettings = settings.parameters;
+        appliedGraphSettings = configuration.parameters;
     }
 
-    if (previousGraph || settings.passes != appliedPasses)
+    if (graphRebuilt || configuration.passes != appliedPasses)
     {
-        mpRenderGraph->applyPassSettings(settings.passes);
-        appliedPasses = settings.passes;
+        mpRenderGraph->applyPassSettings(configuration.passes);
+        appliedPasses = configuration.passes;
     }
 
     return previousGraph;

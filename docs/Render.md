@@ -25,6 +25,76 @@ Renderer 每帧提交 Scene。GpuScene 比较场景对象和资产版本，按�
 - Pass 使用原生 ShaderCursor 按名称设置资源与常量，RHI 在录制时保存 shader object 的参数快照。
 - Pass 直接持有原生 GPU 管线；材质变体和离线光追管线使用业务缓存，底层布局由 Slang 反射和 RHI 创建。
 
+## 相机 Motion Vector
+
+参考 Falcor `d3739467a97c6e4ef0f0d42f8e8e722a5a97f658` 的
+`Source/RenderPasses/GBuffer/VBuffer/VBufferRT.slang` 和 `Utils/Math/MathHelpers.slang::calcMotionVector`，
+[VBufferPass](../src/render/impl/passes/vbuffer/VBufferPass.cpp) 输出 `vbuffer.mvec`，格式为 `RG32Float`，分辨率与 `vbuffer.hit` 相同。
+向量为 **上一帧 UV − 当前帧 UV**，使用左上角原点、X 向右、Y 向下的归一化 UV；不是像素单位。
+
+当前仅计算相机运动：表面命中保持世界位置不变，用 `gScene.camera.data.prevViewProjMat` 投影；
+背景以齐次方向 `float4(ray.Direction, 0)` 投影，忽略相机平移但保留旋转。当前相机没有 jitter。
+GpuScene 每帧推进上一帧矩阵，包括相机停止后的帧；首次加载、切换场景和分辨率变化时以当前矩阵初始化历史，运动向量约为零。
+物体运动、变形和环境贴图旋转不在计算范围内。
+
+使用时在消费 Pass 声明 `mvec` 输入，要求 `RG32Float` 和 `ShaderResource`，在 graph 中连接：
+
+```cpp
+graph->addEdge("vbuffer.mvec", "pathTracer.mvec");
+```
+
+消费 Pass 的 `execute()` 将 `renderData.getTexture("mvec")` 绑定到 shader 的 `Texture2D<float2> mvec`。
+shader 中计算历史坐标：
+
+```slang
+float2 currentUv = (float2(pixel) + 0.5f) / float2(frameDim);
+float2 previousUv = currentUv + mvec.Load(int3(pixel, 0));
+// 先检查 previousUv 有限且位于 [0, 1)，再转换为历史像素坐标。
+int2 previousPixel = int2(floor(previousUv * float2(frameDim)));
+```
+
+浮点像素中心坐标则为 `previousUv * frameDim - 0.5`。历史分辨率必须匹配；首帧、切换场景、
+图重建或分辨率变化时由消费 Pass 丢弃历史。运动向量只提供重投影位置，不保证历史可见性：
+仍需根据深度、法线或命中信息拒绝遮挡变化；投影位于上一帧相机背后或裁剪面外时也应拒绝。
+
+ReSTIR 已连接 `vbuffer.mvec`，在同一个 `RestirPathTracer` Pass 中执行两次 dispatch：
+
+1. 上一帧 `historyReservoirs` → 本帧 `temporalReservoirs`：生成 5 个新候选并进行时域复用。
+2. 本帧 `temporalReservoirs` → `historyReservoirs`：空间复用、最终着色，结果同时作为下一帧历史。
+
+每次 dispatch 的源和目标 buffer 独立，空间复用不会读到邻居正在更新的结果。
+相机运动保留历史；场景、几何、材质、光源或环境变化，以及图重建、分辨率变化和渲染参数重置时丢弃历史。
+
+时域查找参考 Falcor `Rendering/RTXDI/RTXDI.slang::doTemporalResampling` 和其 RTXDI SDK 默认路径：
+
+- 随机舍入重投影像素，先检查该像素，不匹配时最多再尝试 8 个附近位置；使用 SDK 的 `4` 像素搜索直径。
+- 历史坐标必须在图内，且历史像素有有效表面；背景每帧写入无效标记。
+- 世界空间着色法线点积至少为 `0.5`。
+- 深度差不超过 `0.1 * max(currentDepth, previousDepth)`。深度为各自帧中相机到表面的距离，沿用 Falcor RTXDI 的 motion.z = 0 约定。
+- 历史最多贡献 `20 * kCandidateCount = 100` 个候选；加上本帧 5 个候选，时域输出最多为 105。
+
+空间阶段在半径 30 像素的圆盘内随机尝试 1 个邻居，使用相同法线和深度条件，剔除背景、越界和当前像素。
+只读取本帧时域结果。空间输出的候选量可达 210；下一帧进入时域阶段时仍将历史候选量截断到 100。
+这些参数集中在 `restir.slang` 的具名常量中。
+
+Reservoir 保存光源类型、光源/发光三角形索引和固定二维采样坐标，以及选中样本的目标值、归一化权重 `W`、候选量 `M`。
+历史记录另存表面命中、视线方向、深度和法线，以便按原表面和原观察方向重新计算 BSDF。
+复用时重新构造光源样本，并计算它在当前表面的 BSDF、几何项和可见性；最终着色为当前表面的 emission 加选中光照贡献乘 `W`。
+
+所有光源使用统一的“离散光源 + 均匀二维坐标”采样域。矩形灯的 `Li` 已包含灯面面积、余弦和距离平方倒数；
+发光三角形用 `Le / sample.pdf` 转到同一灯面采样域。因此在不同表面重新评估时，不会混用各表面的立体角 PDF。
+环境贴图仍只用于背景，不参与这条直接光照复用路径。
+
+合并与归一化参考 Falcor 随附 RTXDI `ResamplingFunctions.hlsli` 的 ray-traced bias correction 路径：
+
+- 用 `targetCurrent(sample) * W * M` 将每个来源 reservoir 作为一个加权候选加入，累计权重和 `S` 和候选量。
+- 选中最终样本后，重新计算它在每个已接受来源表面的目标值（含可见性），累计 `D = sum(M_j * target_j(sample))`。
+- 设选中样本来自来源 `s`，最终 `W = S / targetCurrent(sample) * target_s(sample) / D`；零贡献时 `W = 0`。
+- 当前保存的是归一化后的 `W`，截断历史只修改 `M`，保持 `W` 不变；合并权重中的 `W * M` 自动按截断比例减少。
+
+这实现的是直接光照的 RIS、时域和空间重采样及偏差修正；重复复用仍可能产生样本相关性，不代表独立候选量等于 `M`。
+算法背景见 [ReSTIR 原始论文](https://research.nvidia.com/publication/2020-07_spatiotemporal-reservoir-resampling-real-time-ray-tracing-dynamic-direct)。
+
 ## 代码导航
 
 | 位置 | 内容 |

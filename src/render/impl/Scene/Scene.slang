@@ -23,7 +23,7 @@ struct Scene
 
     ParameterBlock<MaterialSystem>         materials;
 
-    uint                                   lightCount;
+    uint                                   lightCount; // 解析光源的数量
     StructuredBuffer<LightData>            lights;
     LightCollection                        lightCollection;
     EnvMap                                 envMap;
