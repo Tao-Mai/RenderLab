@@ -20,7 +20,6 @@ std::shared_ptr<RenderGraph> buildRestirPathTracerGraph(
     graph->addPass(std::make_shared<VBufferPass>(device), "vbuffer");
     graph->addPass(std::make_shared<RestirPathTracer>(device), "pathTracer");
     graph->addEdge("vbuffer.hit", "pathTracer.vbuffer");
-    graph->addEdge("vbuffer.mvec", "pathTracer.mvec");
 
     std::string color = "pathTracer.color";
     if (settings.accumulate)
