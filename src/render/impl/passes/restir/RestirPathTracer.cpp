@@ -6,6 +6,8 @@
 #include "render/graph/RenderPassStandardFlags.h"
 #include "render/resources/ShaderLayout.h"
 
+#include <cstddef>
+#include <cstdint>
 #include <string>
 #include <utility>
 
@@ -21,15 +23,38 @@ constexpr uint32_t   kMaxRayPayloadSize      = 4 * sizeof(uint32_t);
 constexpr uint32_t   kMaxRayRecursion        = 1;
 constexpr uint32_t   kUniformSampleGenerator = 1;
 
+enum class LightGroup : uint32_t
+{
+    None        = 0,
+    Emissive    = 1,
+    Analytic    = 2,
+    Environment = 3,
+};
+
+// Matches the structured buffer layout in restir.slang.
+struct alignas(8) LightSampleRef
+{
+    LightGroup group;
+    uint32_t   lightIndex;
+    glm::vec2  uv;
+};
+
 struct ReservoirHistory
 {
-    int32_t selectedLightIndex;
-    glm::vec3 selectedContribution;
-    float selectedTarget;
-    float weightSum;
-    uint32_t sampleCount;
+    LightSampleRef selectedLight;
+    float          targetPdf;
+    float          weightSum;
+    uint32_t       sampleCount;
+    uint32_t       padding;
 };
-static_assert(sizeof(ReservoirHistory) == 28);
+
+static_assert(sizeof(LightSampleRef) == 16);
+static_assert(offsetof(LightSampleRef, lightIndex) == 4);
+static_assert(offsetof(LightSampleRef, uv) == 8);
+static_assert(sizeof(ReservoirHistory) == 32);
+static_assert(offsetof(ReservoirHistory, targetPdf) == 16);
+static_assert(offsetof(ReservoirHistory, weightSum) == 20);
+static_assert(offsetof(ReservoirHistory, sampleCount) == 24);
 
 const RenderPassReflection::Field kPorts[]{
     {

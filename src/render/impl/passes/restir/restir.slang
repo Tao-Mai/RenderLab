@@ -1,109 +1,214 @@
-#include "Rendering/Lights/EmissiveUniformSampler.slang"
-#include "passes/shared/path_tracing.slang"
-#include "Rendering/Lights/LightHelpers.slang"
+#include "Rendering/Lights/EmissiveLightSamplerHelpers.slang"
 #include "Rendering/Lights/EnvMapSampler.slang"
+#include "Rendering/Lights/LightHelpers.slang"
 #include "Utils/Color/ColorHelpers.slang"
+#include "passes/shared/path_tracing.slang"
 
 struct PathTracingUniforms
 {
     uint sampleSeed;
 };
 
-enum LightGroup
+enum class LightGroup : uint
 {
-    None,
-    Emissive,
-    Analytic,
-    Environment
+    None        = 0,
+    Emissive    = 1,
+    Analytic    = 2,
+    Environment = 3,
 };
 
-struct LightSample {
-    LightGroup group;
-    uint index;
-    float2 uv;
-}
-
-struct ReservoirHistory
+// Matches the layout in RestirPathTracer.cpp.
+struct LightSampleRef
 {
-    LightSample selectedLight;
-    float selectedTarget;
-    float ucw;
-    uint M;
+    LightGroup group;
+    uint       lightIndex; // Index within the selected group.
+    float2     uv;         // Uniform random coordinates used to replay the sample.
+};
+
+struct Reservoir
+{
+    LightSampleRef selectedLight;
+    float          selectedtarget;
+    float          UCW;
+    uint           M;
+    uint           padding;
+};
+
+struct DirectLightSample
+{
+    float3 direction;
+    float  distance;
+    float3 incident; // Incident radiance divided by the within-light PDF.
 };
 
 static const uint kCandidateCount = 5;
 
 ConstantBuffer<PathTracingUniforms> uniforms;
-RWStructuredBuffer<ReservoirHistory> reservoirHistory;
+RWStructuredBuffer<Reservoir> reservoirHistory;
 
 Texture2D<PackedHitInfo> vbuffer;
 
 [format("rgba32f")]
 RWTexture2D<float4> outputImage;
 
-void sampleAnalyticLight(out uint lightIndex, out float pdf, inout SampleGenerator state)
+// The proposal is uniform over active groups, then over lights within the selected group.
+bool selectLight(inout SampleGenerator state, out LightSampleRef light, out float invSourcePdf)
 {
-    uint lightCount = gScene.getLightCount();
-    lightIndex = min(uint(sampleNext1D(state) * lightCount), lightCount - 1u);
-    pdf = 1.0f / float(lightCount);
+    const uint emissiveCount = USE_EMISSIVE_LIGHTS != 0 ? gScene.lightCollection.getTriangleCount() : 0u;
+    const uint analyticCount = USE_ANALYTIC_LIGHTS != 0 ? gScene.getLightCount() : 0u;
+    const uint emissiveGroups = uint(emissiveCount > 0);
+    const uint analyticGroups = uint(analyticCount > 0);
+    const uint groupCount = emissiveGroups + analyticGroups + uint(HAS_ENV);
+    if (groupCount == 0)
+    {
+        light = {};
+        invSourcePdf = 0.f;
+
+        return false;
+    }
+
+    const uint groupIndex = min(uint(sampleNext1D(state) * groupCount), groupCount - 1u);
+    uint lightCount;
+    if (groupIndex < emissiveGroups)
+    {
+        light.group = LightGroup::Emissive;
+        lightCount = emissiveCount;
+    }
+    else if (groupIndex < emissiveGroups + analyticGroups)
+    {
+        light.group = LightGroup::Analytic;
+        lightCount = analyticCount;
+    }
+    else
+    {
+        light.group = LightGroup::Environment;
+        lightCount = 1u;
+    }
+
+    light.lightIndex = min(uint(sampleNext1D(state) * lightCount), lightCount - 1u);
+    light.uv = sampleNext2D(state);
+    invSourcePdf = float(groupCount) * float(lightCount);
+
+    return true;
 }
 
+bool sampleSelectedLight(const float3 posW, const LightSampleRef light, out DirectLightSample sample)
+{
+    sample = {};
+    if (light.group == LightGroup::Emissive)
+    {
+        TriangleLightSample triangle;
+        if (!sampleTriangle(posW, light.lightIndex, light.uv, triangle))
+            return false;
 
+        sample.direction = triangle.dir;
+        sample.distance = triangle.distance;
+        sample.incident = triangle.Le / triangle.pdf;
 
-LightGroup sampleLightGroup(inout SampleGenerator state) {}
+        return true;
+    }
+
+    if (light.group == LightGroup::Analytic)
+    {
+        const LightData lightData = gScene.getLight(light.lightIndex);
+        const LightType type = LightType(lightData.type);
+        AnalyticLightSample analytic;
+        bool valid;
+        if (type == LightType::Rect)
+            valid = sampleRectAreaLight(posW, lightData, light.uv, analytic);
+        else if (type == LightType::Point)
+            valid = samplePointLight(posW, lightData, analytic);
+        else
+            valid = sampleDirectionalLight(posW, lightData, analytic);
+
+        if (!valid)
+            return false;
+
+        sample.direction = analytic.dir;
+        sample.distance = analytic.distance;
+        sample.incident = analytic.Li;
+
+        return true;
+    }
+
+    EnvMapSampler envMapSampler = {};
+    EnvMapSample environment;
+    if (!envMapSampler.sample(light.uv, environment))
+        return false;
+
+    sample.direction = environment.dir;
+    sample.distance = kMaxLightDistance;
+    sample.incident = environment.Le / environment.pdf;
+
+    return true;
+}
 
 float3 evalDL<MaterialInstance : IMaterialInstance>(
     const ShadingData sd, const MaterialInstance mi, inout SampleGenerator state)
-{
-    // TODO 选灯pdf感觉可以用分层采样
+{ 
+    const uint2 pixel = DispatchRaysIndex().xy;
+    const uint historyIndex = pixel.x + pixel.y * DispatchRaysDimensions().x;
 
-    uint2 pixel = DispatchRaysIndex().xy;
-    uint historyIndex = pixel.x + pixel.y * DispatchRaysDimensions().x;
-
-    ReservoirHistory history = {};
-    if (uniforms.sampleSeed > 0)
+    Reservoir localHistory = {};
+    
+    float3 selectedContribution = float3(0.f);
+    float weightSum = 0.0f;
+    float3 direction = float3(0.f);
+    float distance = 0.0f;
+    
+    for (uint i = 0; i < kCandidateCount; ++i)
     {
-        ReservoirHistory history = reservoirHistory[historyIndex];
+        // 选灯
+        LightSampleRef light;
+        float invSourcePdf;
+        if (!selectLight(state, light, invSourcePdf))
+            break;
+
+        ++localHistory.M;
+
+        // 灯内采样
+        DirectLightSample dls;
+        if (!sampleSelectedLight(sd.posW, light, dls))
+            continue;
+
+        const float3 contribution = mi.eval(sd, dls.direction, state) * dls.incident;
+        
+        if (!any(contribution > 0.f))
+            continue;
+
+        // 添加到蓄水池，并筛选
+        const float target = luminance(contribution);
+        const float weight = target * invSourcePdf;
+        weightSum += weight;
+
+        if (sampleNext1D(state) * weightSum < weight)
+        {
+            localHistory.selectedLight = light;
+            localHistory.selectedtarget = target;
+            
+            selectedContribution = contribution;
+            direction = dls.direction;
+            distance = dls.distance;
+        }
     }
 
-    const BSDFProperties props = mi.getProperties(sd);
-    const bool upperHemisphere = !props.isTransmissive;
+    if (localHistory.selectedLight.group == LightGroup::None)
+        return float3(0.f);
 
-    EmissiveUniformSampler emissive_sampler = {};
+    const float3 shadowOrigin = computeRayOrigin(
+            sd.posW, dot(sd.faceN, direction) >= 0.f ? sd.faceN : -sd.faceN);
 
-    for (uint i = 0; i < kCandidateCount; i++)
-    {
-        TriangleLightSample tls = {};
-
-        if (!emissive_sampler.sampleLight(sd.posW, props.guideNormal, upperHemisphere, state, tls))
-        {
-            continue;
-        }
-
-        float3 radiance = mi.eval(sd, tls.dir, state) * tls.Le;
-        float3 shadowOrigin = computeRayOrigin(sd.posW, dot(sd.faceN, tls.dir) >= 0.f ? sd.faceN : -sd.faceN);
-        if (!any(radiance > 0.0) || !traceShadowRay(shadowOrigin, tls.dir, tls.distance))
-        {
-            continue;
-        }
-
-        float target = luminance(radiance);
-
-        float w = 1.0 * target / tls.pdf;
-
-        history.ucw += w;
-
-        if (sampleNext1D(state) * history.ucw < w)
-        {
-            history.selectedRadiance = radiance;
-            history.selectedTarget = target;
-        }
+    // 不可见则将整个蓄水池权重都设为0，后续无法再选中，support不同会有偏
+    // 避免不可见样本一直传播
+    if (!traceShadowRay(shadowOrigin, direction, distance)) {
+        weightSum = 0.0;
     }
 
-    history.M += kCandidateCount;
-    reservoirHistory[historyIndex] = history;
+    localHistory.UCW = weightSum / localHistory.selectedtarget / float(localHistory.M);
+    
+    reservoirHistory[historyIndex] = localHistory;
 
-    return history.selectedRadiance / history.selectedTarget * history.ucw / float(history.M);
+    return selectedContribution * localHistory.UCW;
 }
 
 float3 tracePath(RayDesc ray, HitInfo hit, inout SampleGenerator state)
