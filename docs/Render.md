@@ -29,13 +29,14 @@ Renderer 每帧提交 Scene。GpuScene 比较场景对象和资产版本，按�
 
 参考 Falcor `d3739467a97c6e4ef0f0d42f8e8e722a5a97f658` 的
 `Source/RenderPasses/GBuffer/VBuffer/VBufferRT.slang` 和 `Utils/Math/MathHelpers.slang::calcMotionVector`，
-[VBufferPass](../src/render/impl/passes/vbuffer/VBufferPass.cpp) 输出 `vbuffer.mvec`，格式为 `RG32Float`，分辨率与 `vbuffer.hit` 相同。
+[VBufferPass](../src/render/impl/passes/vbuffer/VBufferPass.cpp) 按相机近远裁剪面追踪主射线，由 closest-hit 和 miss 直接写入
+`vbuffer.hit` 和 `vbuffer.mvec`。运动矢量格式为 `RG32Float`，分辨率与 `vbuffer.hit` 相同。
 向量为 **上一帧 UV − 当前帧 UV**，使用左上角原点、X 向右、Y 向下的归一化 UV；不是像素单位。
 
-当前仅计算相机运动：表面命中保持世界位置不变，用 `gScene.camera.data.prevViewProjMat` 投影；
-背景以齐次方向 `float4(ray.Direction, 0)` 投影，忽略相机平移但保留旋转。当前相机没有 jitter。
-GpuScene 每帧推进上一帧矩阵，包括相机停止后的帧；首次加载、切换场景和分辨率变化时以当前矩阵初始化历史，运动向量约为零。
-物体运动、变形和环境贴图旋转不在计算范围内。
+表面命中用重心坐标重建局部位置，经上一帧实例变换得到世界位置，再用 `gScene.camera.data.prevViewProjMat` 投影。
+背景以齐次方向 `float4(ray.Direction, 0)` 投影，仅反映相机旋转。
+GpuScene 每帧推进上一帧相机矩阵，包括相机停止后的帧。首次加载、切换场景和分辨率变化时以当前矩阵初始化相机历史。
+场景或网格布局变化时，以当前实例变换初始化物体运动历史。
 
 使用时在消费 Pass 声明 `mvec` 输入，要求 `RG32Float` 和 `ShaderResource`，在 graph 中连接：
 

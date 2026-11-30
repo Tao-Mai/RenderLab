@@ -126,8 +126,10 @@ private:
     rhi::ComPtr<rhi::IBuffer>                          vertexBuffer;
     rhi::ComPtr<rhi::IBuffer>                          indexBuffer;
     rhi::ComPtr<rhi::IBuffer>                          worldMatrixBuffer;
+    rhi::ComPtr<rhi::IBuffer>                          prevWorldMatrixBuffer;
     rhi::ComPtr<rhi::IBuffer>                          inverseTransposeWorldMatrixBuffer;
     rhi::ComPtr<rhi::IBuffer>                          geometryInstanceBuffer;
     bool                                               geometryBuffersDirty = true;
     bool                                               instanceBuffersDirty = true;
+    bool                                               hasPrevWorldMatrices = false;
 };

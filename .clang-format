@@ -155,6 +155,7 @@ IndentPPDirectives: None
 PenaltyReturnTypeOnItsOwnLine: 100000
 PenaltyBreakTemplateDeclaration: 100000
 
+AlignConsecutiveDeclarations: true
 ...
 
 # 缺省值使用的基础配置，不使用

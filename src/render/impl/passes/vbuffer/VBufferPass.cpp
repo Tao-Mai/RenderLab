@@ -14,7 +14,7 @@ constexpr auto kHitFormat = rhi::Format::RGBA32Uint;
 constexpr char kMotionVector[] = "mvec";
 constexpr char kMotionVectorImage[] = "gMotionVector";
 constexpr auto kMotionVectorFormat = rhi::Format::RG32Float;
-constexpr uint32_t kHitPayloadSize = 4 * sizeof(uint32_t);
+constexpr uint32_t kHitPayloadSize = sizeof(uint32_t);
 constexpr uint32_t kMaxRayRecursion = 1;
 
 const RenderPassReflection::Field kPorts[]{

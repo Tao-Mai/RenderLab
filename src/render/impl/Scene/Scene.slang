@@ -15,6 +15,7 @@ struct Scene
     RaytracingAccelerationStructure        rtAccel;
 
     StructuredBuffer<float4x4>             worldMatrices;
+    StructuredBuffer<float4x4>             prevWorldMatrices;
     StructuredBuffer<float4x4>             inverseTransposeWorldMatrices;
 
     StructuredBuffer<GeometryInstanceData> geometryInstances;
@@ -32,6 +33,11 @@ struct Scene
     float4x4 loadWorldMatrix(const uint matrixID)
     {
         return worldMatrices[matrixID];
+    }
+
+    float4x4 loadPrevWorldMatrix(const uint matrixID)
+    {
+        return prevWorldMatrices[matrixID];
     }
 
     float3x3 loadInverseTransposeWorldMatrix(const uint matrixID)
@@ -221,6 +227,28 @@ struct Scene
     VertexData getVertexData(const TriangleHit hit)
     {
         return getVertexData(hit.instanceID, hit.primitiveIndex, hit.getBarycentricWeights());
+    }
+
+    // Static-triangle interpolation adapted from Falcor, copyright (c) 2015-24 NVIDIA CORPORATION.
+    // See Utils/Math/Ray.slang for the license terms.
+    float3 getPrevPosW(const GeometryInstanceID instanceID, const uint triangleIndex, const float3 barycentrics)
+    {
+        const GeometryInstanceData instance = getGeometryInstance(instanceID);
+        const uint3 vtxIndices = getIndices(instanceID, triangleIndex);
+
+        float3 prevPos = {};
+        prevPos += vertices[vtxIndices[0]].position * barycentrics[0];
+        prevPos += vertices[vtxIndices[1]].position * barycentrics[1];
+        prevPos += vertices[vtxIndices[2]].position * barycentrics[2];
+
+        const float4x4 prevWorldMat = loadPrevWorldMatrix(instance.globalMatrixID);
+
+        return mul(prevWorldMat, float4(prevPos, 1.f)).xyz;
+    }
+
+    float3 getPrevPosW(const TriangleHit hit)
+    {
+        return getPrevPosW(hit.instanceID, hit.primitiveIndex, hit.getBarycentricWeights());
     }
 };
 

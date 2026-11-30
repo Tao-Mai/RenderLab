@@ -18,6 +18,8 @@ constexpr char       kVBuffer[]              = "vbuffer";
 constexpr char       kOutputColor[]          = "color";
 constexpr char       kOutputImage[]          = "outputImage";
 constexpr char       kReservoirHistory[]     = "reservoirHistory";
+constexpr char       kPreviousReservoirs[]   = "previousReservoirs";
+constexpr char       kPreviousVBuffer[]      = "previousVbuffer";
 constexpr auto       kOutputFormat           = rhi::Format::RGBA32Float;
 constexpr uint32_t   kMaxRayPayloadSize      = 4 * sizeof(uint32_t);
 constexpr uint32_t   kMaxRayRecursion        = 1;
@@ -92,14 +94,24 @@ RenderPassReflection RestirPathTracer::reflect(const ResourceCache::DefaultPrope
     reflection.addInternal(kReservoirHistory, rhi::BufferDesc{
         .size = size_t(defaults.dims.x) * defaults.dims.y * sizeof(ReservoirHistory),
         .elementSize = sizeof(ReservoirHistory),
-        .usage = rhi::BufferUsage::UnorderedAccess,
+        .usage = rhi::BufferUsage::UnorderedAccess | rhi::BufferUsage::CopySource,
+    });
+    reflection.addInternal(kPreviousReservoirs, rhi::BufferDesc{
+        .size = size_t(defaults.dims.x) * defaults.dims.y * sizeof(ReservoirHistory),
+        .elementSize = sizeof(ReservoirHistory),
+        .usage = rhi::BufferUsage::ShaderResource | rhi::BufferUsage::CopyDestination,
     });
 
     return reflection;
 }
 
-void RestirPathTracer::compile(RenderContext*, const CompileData&)
+void RestirPathTracer::compile(RenderContext*, const CompileData& compileData)
 {
+    auto previousVBufferDesc = compileData.getTextureDesc(kVBuffer);
+    previousVBufferDesc.usage = rhi::TextureUsage::ShaderResource | rhi::TextureUsage::CopyDestination;
+    previousVBufferDesc.defaultState = rhi::ResourceState::ShaderResource;
+    compileData.addInternalTexture(kPreviousVBuffer, previousVBufferDesc);
+
     rhi::FormatSupport support;
     rhiCheck(mpDevice->getFormatSupport(kOutputFormat, &support));
     CHECK(rhi::is_set(support, rhi::FormatSupport::ShaderUavStore),
@@ -148,6 +160,13 @@ void RestirPathTracer::execute(RenderContext* context, const RenderData& renderD
         return;
     }
 
+    if (sampleSeed == 0)
+    {
+        commands.clearBuffer(renderData.getBuffer(kPreviousReservoirs));
+        uint32_t invalidHit[4]{};
+        commands.clearTextureUint(renderData.getTexture(kPreviousVBuffer), rhi::kEntireTexture, invalidHit);
+    }
+
     auto& scene = *mpScene;
     scene.prepareEmissiveLights(commands);
 
@@ -161,10 +180,20 @@ void RestirPathTracer::execute(RenderContext* context, const RenderData& renderD
     const auto uniforms = root["uniforms"].getDereferenced();
     rhiCheck(uniforms["sampleSeed"].setData(sampleSeed));
     rhiCheck(root[kVBuffer].setBinding(renderData.getTexture(kVBuffer)));
+    rhiCheck(root[kPreviousVBuffer].setBinding(renderData.getTexture(kPreviousVBuffer)));
     rhiCheck(root[kOutputImage].setBinding(renderData.getTexture(kOutputColor)));
     rhiCheck(root[kReservoirHistory].setBinding(renderData.getBuffer(kReservoirHistory)));
+    rhiCheck(root[kPreviousReservoirs].setBinding(renderData.getBuffer(kPreviousReservoirs)));
 
     const auto dims = renderData.getDefaultTextureDims();
     scene.raytrace(commands, *version.pipeline, *version.shaderTable, *version.shaderObject, {dims.x, dims.y, 1});
+
+    auto* reservoirHistory = renderData.getBuffer(kReservoirHistory);
+    commands.copyBuffer(
+        renderData.getBuffer(kPreviousReservoirs), 0, reservoirHistory, 0, reservoirHistory->getDesc().size);
+    commands.copyTexture(
+        renderData.getTexture(kPreviousVBuffer), rhi::kEntireTexture, {},
+        renderData.getTexture(kVBuffer), rhi::kEntireTexture, {}, {});
+
     ++sampleSeed;
 }

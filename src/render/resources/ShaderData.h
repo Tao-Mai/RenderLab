@@ -52,9 +52,9 @@ struct alignas(16) CameraData
     glm::mat4 prevViewProjMat{1.0f};
 
     glm::vec3 posW{0.0f};
-    float     padding0 = 0.0f;
+    float     nearZ = 0.0f;
     glm::vec3 cameraU{1.0f, 0.0f, 0.0f};
-    float     padding1 = 0.0f;
+    float     farZ = 0.0f;
     glm::vec3 cameraV{0.0f, 1.0f, 0.0f};
     float     padding2 = 0.0f;
     glm::vec3 cameraW{0.0f, 0.0f, -1.0f};
@@ -101,7 +101,9 @@ static_assert(offsetof(CameraData, viewMat) == 0);
 static_assert(offsetof(CameraData, viewProjMat) == 64);
 static_assert(offsetof(CameraData, prevViewProjMat) == 128);
 static_assert(offsetof(CameraData, posW) == 192);
+static_assert(offsetof(CameraData, nearZ) == 204);
 static_assert(offsetof(CameraData, cameraU) == 208);
+static_assert(offsetof(CameraData, farZ) == 220);
 static_assert(offsetof(CameraData, cameraV) == 224);
 static_assert(offsetof(CameraData, cameraW) == 240);
 

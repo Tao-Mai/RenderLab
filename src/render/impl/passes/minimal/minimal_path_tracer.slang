@@ -107,7 +107,7 @@ void raygenMain()
     uint2 pixel = DispatchRaysIndex().xy;
     uint2 frameDim = DispatchRaysDimensions().xy;
     SampleGenerator state = createPathSampleGenerator(pixel, frameDim.x, uniforms.sampleIndex);
-    RayDesc ray = gScene.camera.computeRayPinhole(pixel, frameDim);
+    RayDesc ray = gScene.camera.computeRayPinhole(pixel, frameDim).toRayDesc();
     HitInfo hit = HitInfo(vbuffer.Load(int3(pixel, 0)));
 
     outputImage[pixel] = float4(tracePath(ray, hit, state), 1.0);

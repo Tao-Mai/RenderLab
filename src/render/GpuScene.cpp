@@ -66,19 +66,29 @@ SceneUpdateFlags GpuScene::update(
 
 SceneUpdateFlags GpuScene::updateObjects(std::span<const Object> objects, rhi::ICommandEncoder& commands)
 {
+    hasPrevWorldMatrices = false;
+
     const auto meshRevision = assets->contentRevision<MeshAsset>();
     const auto materialRevision = std::max({
         assets->contentRevision<StandardMaterial>(),
         assets->contentRevision<TextureAsset>(),
         assets->contentRevision<SamplerAsset>(),
     });
+
     const bool objectMeshesChanged = !std::ranges::equal(objects, previousObjects, {}, &Object::meshId, &Object::meshId);
     const bool objectInstancesChanged = objectMeshesChanged ||
         !std::ranges::equal(objects, previousObjects, {}, &Object::transform, &Object::transform);
-    const bool resolveMaterials = meshAssetRevision != meshRevision || materialAssetRevision != materialRevision ||
-        objectMeshesChanged;
+    const bool meshLayoutChanged = meshAssetRevision != meshRevision || objectMeshesChanged;
+    const bool resolveMaterials = meshLayoutChanged || materialAssetRevision != materialRevision;
+
     if (!objectInstancesChanged && !resolveMaterials)
         return SceneUpdateFlags::None;
+
+    if (objectInstancesChanged && !meshLayoutChanged && !objectModels.empty())
+    {
+        uploadSceneBuffer(commands, prevWorldMatrixBuffer, std::as_bytes(std::span{objectModels}));
+        hasPrevWorldMatrices = true;
+    }
 
     const auto previousEmissionRevision = materialTable.emissionRevision();
     const auto previousDrawCount = draws.size();
@@ -86,7 +96,7 @@ SceneUpdateFlags GpuScene::updateObjects(std::span<const Object> objects, rhi::I
     objectModels.reserve(objects.size());
 
     size_t drawIndex = 0;
-    bool meshSetChanged = meshAssetRevision != meshRevision || objectMeshesChanged;
+    bool meshSetChanged = meshLayoutChanged;
     bool geometryChanged = false;
     bool materialBindingsChanged = false;
     for (const auto& object : objects)
@@ -137,8 +147,11 @@ SceneUpdateFlags GpuScene::updateObjects(std::span<const Object> objects, rhi::I
         emissive.invalidate();
 
     geometryChanged |= drawIndex != previousDrawCount;
-    geometryBuffersDirty |= meshSetChanged || drawIndex != previousDrawCount;
+    const bool drawLayoutChanged = meshSetChanged || drawIndex != previousDrawCount;
+    geometryBuffersDirty |= drawLayoutChanged;
+    hasPrevWorldMatrices &= !drawLayoutChanged;
     instanceBuffersDirty |= geometryChanged || materialBindingsChanged;
+
     if (geometryChanged)
         acceleration.invalidate();
 
@@ -182,7 +195,9 @@ SceneUpdateFlags GpuScene::updateGlobals(const Camera& camera, glm::uvec2 extent
             .viewMat     = view,
             .viewProjMat = viewProjection,
             .posW        = camera.position,
+            .nearZ       = camera.nearPlane,
             .cameraU     = camera.right() * (halfHeight * aspect),
+            .farZ        = camera.farPlane,
             .cameraV     = camera.up() * halfHeight,
             .cameraW     = camera.forward(),
         };
@@ -349,8 +364,11 @@ void GpuScene::uploadInstanceData(rhi::ICommandEncoder& commands)
 void GpuScene::bindSceneData(rhi::IShaderObject& object, rhi::IAccelerationStructure* tlas) const
 {
     const auto scene = rhi::ShaderCursor(&object)["gScene"].getDereferenced();
+    const auto& prevWorldMatrices = hasPrevWorldMatrices ? prevWorldMatrixBuffer : worldMatrixBuffer;
+
     rhiCheck(scene["rtAccel"].setBinding(tlas));
     rhiCheck(scene["worldMatrices"].setBinding(worldMatrixBuffer));
+    rhiCheck(scene["prevWorldMatrices"].setBinding(prevWorldMatrices));
     rhiCheck(scene["inverseTransposeWorldMatrices"].setBinding(inverseTransposeWorldMatrixBuffer));
     rhiCheck(scene["geometryInstances"].setBinding(geometryInstanceBuffer));
     rhiCheck(scene["vertices"].setBinding(vertexBuffer));
