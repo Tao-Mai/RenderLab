@@ -125,22 +125,20 @@ bool AssetManager::assetFileExists(const AssetID<T>& id) const
 {
     const auto file = root / T::dir / (id.value + ".json");
     std::error_code error;
-    const bool exists = std::filesystem::is_regular_file(file, error);
-    CHECK(!error, "cannot check asset '{}': {}", file.string(), error.message());
+    const auto status = std::filesystem::status(file, error);
+    CHECK(!error || error == std::errc::no_such_file_or_directory,
+          "cannot check asset '{}': {}", file.string(), error.message());
 
-    return exists;
+    return std::filesystem::is_regular_file(status);
 }
 
 template <AssetType T>
 const T* AssetManager::loadAsset(const AssetID<T>& id) const
 {
-    const auto file = root / T::dir / (id.value + ".json");
-    std::error_code error;
-    const bool exists = std::filesystem::is_regular_file(file, error);
-    CHECK(!error, "cannot check asset '{}': {}", file.string(), error.message());
-    if (!exists)
+    if (!assetFileExists(id))
         return nullptr;
 
+    const auto file = root / T::dir / (id.value + ".json");
     auto asset = std::make_unique<T>(asset_json::load<T>(file));
     validateAsset(*asset, file);
     CHECK(asset->id == id, "asset ID '{}' does not match filename '{}'", asset->id, file.string());

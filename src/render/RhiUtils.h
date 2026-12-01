@@ -2,14 +2,18 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <source_location>
 #include <slang-rhi.h>
 #include <utility>
 
 #include "core/Logger.h"
 
-inline void rhiCheck(SlangResult result)
+inline void rhiCheck(SlangResult result, const std::source_location& location = std::source_location::current())
 {
-    CHECK(SLANG_SUCCEEDED(result), "slang-rhi failed: {:#x}", static_cast<uint32_t>(result));
+    if (SLANG_FAILED(result))
+        logger::detail::checkFail(
+            location.file_name(), static_cast<int>(location.line()), "SLANG_SUCCEEDED(result)",
+            "slang-rhi failed: {:#x} in {}", static_cast<uint32_t>(result), location.function_name());
 }
 
 inline void ensureBufferCapacity(rhi::IDevice& device, rhi::ComPtr<rhi::IBuffer>& buffer, uint64_t minimumSize)

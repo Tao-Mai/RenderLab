@@ -3,7 +3,7 @@
 
 struct PathTracingUniforms
 {
-    uint maxBounces;
+    uint maxBounces;  // Maximum number of indirect bounces.
     uint sampleIndex;
 };
 
@@ -24,9 +24,10 @@ float3 tracePath(RayDesc ray, HitInfo hit, inout SampleGenerator state)
     bool        previousUpper   = true;
     float       previousBrdfPdf = 0.0;
 
-    const uint maxBounces = uniforms.maxBounces;
+    // Falcor 的 maxBounces 只统计间接反弹，主表面的直接光还需要一次 BSDF 散射。
+    const uint maxScatterBounces = uniforms.maxBounces + 1u;
 
-    for (uint bounce = 0; bounce <= maxBounces; ++bounce)
+    for (uint bounce = 0; bounce <= maxScatterBounces; ++bounce)
     {
         if (!hit.isValid())
         {
@@ -49,8 +50,8 @@ float3 tracePath(RayDesc ray, HitInfo hit, inout SampleGenerator state)
                 ray, hit, sd, previousBrdfPdf);
         radiance += throughput * props.emission * emissionWeight;
 
-        // 停止反弹，那接收完emission就可以结束，不再eval表面
-        if (bounce == maxBounces)
+        // 最后一次命中只接收 emission，与上一顶点的 NEE 做 MIS，不再继续散射。
+        if (bounce == maxScatterBounces)
             break;
 
         // NEE

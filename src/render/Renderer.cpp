@@ -229,6 +229,20 @@ RenderFrameResult Renderer::render(
     const auto       viewport      = clampViewport(displayViewport, surfaceConfig);
     const glm::uvec2 renderExtent{uint32_t(viewport.extentX), uint32_t(viewport.extentY)};
 
+    if (gpuScene.sceneGeneration() != 0 && gpuScene.sceneGeneration() != sceneGeneration)
+    {
+        waitIdle();
+
+        // Shader objects in the graph also retain scene textures and buffers.
+        mpRenderGraph.reset();
+        gpuScene = {};
+        resources.clear();
+
+        // Drain RHI deferred deletions before allocating the next scene.
+        waitIdle();
+        gpuScene.init(*device, *context().assetManager, resources, shaders);
+    }
+
     {
         const auto previousGraph = applyConfiguration();
         mpRenderGraph->onResize(renderExtent, surfaceConfig.format);

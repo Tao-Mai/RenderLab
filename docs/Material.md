@@ -36,6 +36,7 @@
 
 ## 导入
 
+- PBRT v4 的 `diffuse`、`conductor`、`dielectric` 常量材质按 Falcor 默认 `usePBRTMaterials=false` 路径映射到 MR；保持其粗糙度转换、导体 `eta/k → F0`、FP16 表面参数精度和面光源继承行为，不增加材质类型。[参数和范围](PbrtImport.md)
 - glTF MR 直接导入；`KHR_materials_pbrSpecularGlossiness` 直接写入 SG 参数，覆盖来源文件的 MR 参数。
 - glTF 的颜色、金属度、粗糙度、SG 与发光乘法系数在导入时烘焙进纹理；没有纹理时使用常量。源颜色纹理先按 sRGB 解码，Alpha 保持线性，生成结果采用线性 RGBA16F 并重新生成 Mipmap。单位系数复用原纹理，包括 DDS 压缩纹理。
 - `KHR_materials_specular` 转换为 SG 的漫反射、镜面反射和光泽度纹理。参与合成的纹理须使用同一采样器。

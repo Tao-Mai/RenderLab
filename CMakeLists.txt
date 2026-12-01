@@ -148,6 +148,12 @@ add_library(RenderLabCore STATIC
     src/asset/import/GltfLoader.cpp
     src/asset/import/AssimpImport.h
     src/asset/import/AssimpImport.cpp
+    src/asset/import/PbrtImport.h
+    src/asset/import/PbrtImport.cpp
+    src/asset/import/pbrt/Scene.h
+    src/asset/import/pbrt/Scene.cpp
+    src/asset/import/pbrt/Material.h
+    src/asset/import/pbrt/Material.cpp
     src/asset/import/ModelImport.h
     src/asset/import/GltfMaterialExtensions.h
     src/asset/import/GltfMaterialExtensions.cpp

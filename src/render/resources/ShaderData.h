@@ -59,6 +59,8 @@ struct alignas(16) CameraData
     float     padding2 = 0.0f;
     glm::vec3 cameraW{0.0f, 0.0f, -1.0f};
     float     padding3 = 0.0f;
+    glm::vec3 prevPosW{0.0f};
+    float     padding4 = 0.0f;
 };
 
 // GPU discriminator; values match LightType in render/impl/Scene/Lights/LightData.slang.
@@ -96,7 +98,7 @@ static_assert(offsetof(Vertex, tangent) == 32);
 
 static_assert(sizeof(GeometryInstanceData) == 32);
 
-static_assert(sizeof(CameraData) == 256);
+static_assert(sizeof(CameraData) == 272);
 static_assert(offsetof(CameraData, viewMat) == 0);
 static_assert(offsetof(CameraData, viewProjMat) == 64);
 static_assert(offsetof(CameraData, prevViewProjMat) == 128);
@@ -106,6 +108,7 @@ static_assert(offsetof(CameraData, cameraU) == 208);
 static_assert(offsetof(CameraData, farZ) == 220);
 static_assert(offsetof(CameraData, cameraV) == 224);
 static_assert(offsetof(CameraData, cameraW) == 240);
+static_assert(offsetof(CameraData, prevPosW) == 256);
 
 static_assert(sizeof(LightData) == 192);
 static_assert(offsetof(LightData, posW) == 0);

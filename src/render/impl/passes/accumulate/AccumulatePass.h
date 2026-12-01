@@ -11,6 +11,8 @@ public:
 
     explicit AccumulatePass(rhi::ComPtr<rhi::IDevice> device);
 
+    [[nodiscard]] uint64_t getSampleCount() const { return sampleCount; }
+
     void compile(RenderContext* context, const CompileData& compileData) override;
     void setScene(GpuScene* scene) override;
     void onSceneUpdates(RenderContext* context, SceneUpdateFlags updates) override;

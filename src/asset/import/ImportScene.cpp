@@ -46,6 +46,8 @@ void importCamera(Camera& camera, const ModelImport::Camera& source)
     camera.pitch         = glm::degrees(std::asin(std::clamp(direction.y, -1.0f, 1.0f)));
     camera.fieldOfView   = source.fieldOfView;
     camera.nearPlane     = source.nearPlane;
+    camera.lensRadius    = source.lensRadius;
+    camera.focalDistance = source.focalDistance;
     // Infinite source projections retain the finite scene-bounds fit.
     if (source.farPlane > 0)
         camera.farPlane = source.farPlane;

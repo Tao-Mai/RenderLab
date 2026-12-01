@@ -12,6 +12,8 @@ public:
     void load(const Scene::ID& id);
     void load(const Scene& scene);
     void setLayer(SceneLayer::ID id);
+    void captureCamera();
+    void loadCamera(std::size_t captureIndex);
     void shutdown() noexcept;
 
     [[nodiscard]] Scene& scene() noexcept { return activeScene; }

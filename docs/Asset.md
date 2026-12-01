@@ -32,11 +32,12 @@
 
 ## 导入与持久化
 
-- 统一 `importMesh` / `importScene`，按格式选择 TinyGLTF 或 Assimp。
+- 统一 `importMesh` / `importScene`，按格式选择 TinyGLTF、Assimp 或 PBRT v4 导入器。
 - 网格准备阶段读取几何并计算包围盒，保存阶段将导入比例烘焙进几何。运行时 Transform 表示实例变换。
 - 场景导入展开节点世界变换、复用共享网格、保留材质并生成编辑器相机。
 - FBX 通过 Assimp 按 Falcor 默认的 MR 贴图约定导入，OBJ 使用 SG；外部纹理共用图像 / DDS 导入流程。保留节点实例、相机和方向光 / 点光 / 聚光灯的局部变换，不将模型预先合并为单个网格。零面积三角形在读取入口剔除，不创建空网格实例。FBX 静态导入使用源相机视场和初始节点姿态。
 - glTF 场景保留 `KHR_lights_punctual` 的方向光、点光源和聚光灯。点光源与聚光灯统一导入为 `Point`，`openingAngle` 取外锥半角，`penumbraAngle` 取外锥与内锥半角之差；全向点光源使用 π 和 0。角度单位为弧度。节点缩放影响灯的位置，光强保持源值；点光源采用逆平方衰减，不进行距离截断。
+- PBRT v4 导入支持 `Include`、属性作用域、静态变换、命名坐标系、命名/内联材质、`plymesh`、`trianglemesh`、透视相机和漫发射面光源。材质映射到现有 StandardMaterial，详见 [PBRT 导入](PbrtImport.md)。
 - 缺失切线时生成 MikkTSpace 切线；普通图像生成完整 Mipmap。
 - DirectXTex 读取单张二维 BC1–BC7 DDS。纹理资产保存源压缩块和全部 Mipmap，slang-rhi 按块上传，采样时由 GPU 解码。单独导入时默认采用 DDS 标记的色彩空间，glTF 通过 `MSFT_texture_dds` 选择外部 DDS，并按材质槽位选择线性或 sRGB 采样。
 - BC5 法线贴图保存 X、Y 两个分量，材质求值从这两个分量重建正半球的 Z。

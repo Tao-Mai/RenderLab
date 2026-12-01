@@ -18,12 +18,17 @@ constexpr char       kVBuffer[]              = "vbuffer";
 constexpr char       kOutputColor[]          = "color";
 constexpr char       kOutputImage[]          = "outputImage";
 constexpr char       kReservoirHistory[]     = "reservoirHistory";
+constexpr char       kTemporalReservoirs[]   = "temporalReservoirs";
 constexpr char       kPreviousReservoirs[]   = "previousReservoirs";
 constexpr char       kPreviousVBuffer[]      = "previousVbuffer";
 constexpr auto       kOutputFormat           = rhi::Format::RGBA32Float;
 constexpr uint32_t   kMaxRayPayloadSize      = 4 * sizeof(uint32_t);
 constexpr uint32_t   kMaxRayRecursion        = 1;
 constexpr uint32_t   kUniformSampleGenerator = 1;
+constexpr uint32_t   kTemporalPass           = 0;
+constexpr uint32_t   kSpatialPass            = 1;
+
+constexpr rhi::SubresourceRange kVBufferSubresource{.layer = 0, .layerCount = 1, .mip = 0, .mipCount = 1};
 
 enum class LightGroup : uint32_t
 {
@@ -61,7 +66,10 @@ static_assert(offsetof(ReservoirHistory, sampleCount) == 24);
 const RenderPassReflection::Field kPorts[]{
     {
         .name = kVBuffer,
-        .resource = rhi::TextureDesc{.size = {0, 0, 1}, .usage = rhi::TextureUsage::ShaderResource},
+        .resource = rhi::TextureDesc{
+            .size = {0, 0, 1},
+            .usage = rhi::TextureUsage::ShaderResource | rhi::TextureUsage::CopySource,
+        },
         .visibility = RenderPassReflection::Visibility::Input,
     },
     {
@@ -91,6 +99,11 @@ RestirPathTracer::RestirPathTracer(rhi::ComPtr<rhi::IDevice> device) :
 RenderPassReflection RestirPathTracer::reflect(const ResourceCache::DefaultProperties& defaults)
 {
     auto reflection = RenderPass::reflect(defaults);
+    reflection.addInternal(kTemporalReservoirs, rhi::BufferDesc{
+        .size = size_t(defaults.dims.x) * defaults.dims.y * sizeof(ReservoirHistory),
+        .elementSize = sizeof(ReservoirHistory),
+        .usage = rhi::BufferUsage::UnorderedAccess,
+    });
     reflection.addInternal(kReservoirHistory, rhi::BufferDesc{
         .size = size_t(defaults.dims.x) * defaults.dims.y * sizeof(ReservoirHistory),
         .elementSize = sizeof(ReservoirHistory),
@@ -142,7 +155,12 @@ void RestirPathTracer::setScene(GpuScene* scene)
     tracer.emplace(*mpDevice, std::move(desc), std::move(defines));
 }
 
-void RestirPathTracer::onSceneUpdates(RenderContext*, SceneUpdateFlags) { sampleSeed = 0; }
+void RestirPathTracer::onSceneUpdates(RenderContext*, SceneUpdateFlags updates)
+{
+    // Camera motion is handled by temporal reprojection, not a full history reset.
+    if ((updates & kSceneShadingUpdates) != SceneUpdateFlags::None)
+        sampleSeed = 0;
+}
 
 void RestirPathTracer::execute(RenderContext* context, const RenderData& renderData)
 {
@@ -179,21 +197,32 @@ void RestirPathTracer::execute(RenderContext* context, const RenderData& renderD
 
     const auto uniforms = root["uniforms"].getDereferenced();
     rhiCheck(uniforms["sampleSeed"].setData(sampleSeed));
+    const auto localAnalyticLightCount = scene.localAnalyticLightCount();
+    rhiCheck(uniforms["localAnalyticLightCount"].setData(localAnalyticLightCount));
     rhiCheck(root[kVBuffer].setBinding(renderData.getTexture(kVBuffer)));
     rhiCheck(root[kPreviousVBuffer].setBinding(renderData.getTexture(kPreviousVBuffer)));
     rhiCheck(root[kOutputImage].setBinding(renderData.getTexture(kOutputColor)));
     rhiCheck(root[kReservoirHistory].setBinding(renderData.getBuffer(kReservoirHistory)));
+    rhiCheck(root[kTemporalReservoirs].setBinding(renderData.getBuffer(kTemporalReservoirs)));
     rhiCheck(root[kPreviousReservoirs].setBinding(renderData.getBuffer(kPreviousReservoirs)));
 
     const auto dims = renderData.getDefaultTextureDims();
+    rhiCheck(uniforms["spatialPass"].setData(kTemporalPass));
+    scene.raytrace(commands, *version.pipeline, *version.shaderTable, *version.shaderObject, {dims.x, dims.y, 1});
+
+    // Spatial reuse reads the completed temporal reservoirs and writes a separate history buffer.
+    commands.globalBarrier();
+    rhiCheck(uniforms["spatialPass"].setData(kSpatialPass));
     scene.raytrace(commands, *version.pipeline, *version.shaderTable, *version.shaderObject, {dims.x, dims.y, 1});
 
     auto* reservoirHistory = renderData.getBuffer(kReservoirHistory);
     commands.copyBuffer(
         renderData.getBuffer(kPreviousReservoirs), 0, reservoirHistory, 0, reservoirHistory->getDesc().size);
+
+    auto* vbuffer = renderData.getTexture(kVBuffer);
     commands.copyTexture(
-        renderData.getTexture(kPreviousVBuffer), rhi::kEntireTexture, {},
-        renderData.getTexture(kVBuffer), rhi::kEntireTexture, {}, {});
+        renderData.getTexture(kPreviousVBuffer), kVBufferSubresource, {},
+        vbuffer, kVBufferSubresource, {}, vbuffer->getDesc().size);
 
     ++sampleSeed;
 }

@@ -186,6 +186,7 @@ SceneUpdateFlags GpuScene::updateGlobals(const Camera& camera, glm::uvec2 extent
     const bool resetHistory = !previousCamera || cameraExtent != extent;
     const bool cameraChanged = previousCamera != camera || cameraExtent != extent;
     const auto previousViewProjection = cameraData.viewProjMat;
+    const auto previousPosition = cameraData.posW;
     if (cameraChanged)
     {
         const auto view = camera.viewMatrix();
@@ -207,6 +208,7 @@ SceneUpdateFlags GpuScene::updateGlobals(const Camera& camera, glm::uvec2 extent
 
     // Advance every frame, including the first stationary frame after camera motion.
     cameraData.prevViewProjMat = resetHistory ? cameraData.viewProjMat : previousViewProjection;
+    cameraData.prevPosW = resetHistory ? cameraData.posW : previousPosition;
     lightCount = static_cast<uint32_t>(analytic.data().size());
 
     return cameraChanged ? SceneUpdateFlags::Camera : SceneUpdateFlags::None;
@@ -359,6 +361,11 @@ void GpuScene::uploadInstanceData(rhi::ICommandEncoder& commands)
         commands, inverseTransposeWorldMatrixBuffer, std::as_bytes(std::span{inverseTransposeWorldMatrices})
     );
     uploadSceneBuffer(commands, geometryInstanceBuffer, std::as_bytes(std::span{instances}));
+}
+
+uint32_t GpuScene::localAnalyticLightCount() const
+{
+    return analytic.getLocalLightCount();
 }
 
 void GpuScene::bindSceneData(rhi::IShaderObject& object, rhi::IAccelerationStructure* tlas) const

@@ -4,6 +4,7 @@
 #include "render/graph/RenderPassStandardFlags.h"
 
 #include <slang-rhi/shader-cursor.h>
+#include <format>
 #include <utility>
 
 namespace
@@ -34,7 +35,22 @@ const RenderPassReflection::Field kPorts[]{
 }  // namespace
 
 AccumulatePass::AccumulatePass(rhi::ComPtr<rhi::IDevice> device) :
-    RenderPass(std::move(device), {.type = kType, .ports = kPorts})
+    RenderPass(
+        std::move(device),
+        {
+            .type = kType,
+            .ports = kPorts,
+            .settings = {
+                .drawEditor = [](
+                    const RenderPass& pass, const PassEditorContext&, Gui::Widgets& widgets, RenderPassOptions&
+                )
+                {
+                    const auto& accumulate = static_cast<const AccumulatePass&>(pass);
+                    widgets.text(std::format("Accumulated frames: {}", accumulate.getSampleCount()));
+                },
+            },
+        }
+    )
 {
 }
 

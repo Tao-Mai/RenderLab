@@ -16,6 +16,8 @@ struct CameraData
     float    _padding2;
     float3   cameraW;          // Camera forward direction.
     float    _padding3;
+    float3   prevPosW;         // Previous frame's camera world-space position.
+    float    _padding4;
 };
 
 #endif

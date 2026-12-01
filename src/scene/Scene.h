@@ -25,6 +25,7 @@ struct Scene
     ID id;
     Kind kind = Kind::Environment;
     Camera camera;
+    std::vector<Camera> cameraCaptures;
     std::optional<EnvironmentMapAsset::ID> environmentMap;
 
     std::vector<Object> objects;

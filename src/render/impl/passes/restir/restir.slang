@@ -7,6 +7,8 @@
 struct PathTracingUniforms
 {
     uint sampleSeed;
+    uint spatialPass;
+    uint localAnalyticLightCount;
 };
 
 enum class LightGroup : uint
@@ -29,7 +31,7 @@ struct Reservoir
 {
     LightSampleRef selectedLight;
     float          selectedtarget;
-    float          weight; // local计算时是weight sum
+    float          UCW;
     uint           M;
     uint           padding;
 };
@@ -41,11 +43,20 @@ struct DirectLightSample
     float3 incident; // Incident radiance divided by the within-light PDF.
 };
 
-static const uint kCandidateCount = 5;
-static const uint kMaxHistoryLength = 20;
+// Initial light-candidate budgets from Falcor RTXDI::Options.
+static const uint  kLocalLightCandidateCount = 24;
+static const uint  kInfiniteLightCandidateCount = 8;
+static const uint  kEnvLightCandidateCount = 8;
+static const uint  kMaxHistoryLength = 20;
+static const uint  kSpatialSampleCount = 5;
+static const float kSpatialRadius = 32.f;
+static const float kNormalThreshold = 0.5f;
+static const float kDepthThreshold = 0.1f;
+static const uint  kSpatialSeedSalt = 0x9e3779b9u;
 
 ConstantBuffer<PathTracingUniforms> uniforms;
 RWStructuredBuffer<Reservoir>       reservoirHistory;
+RWStructuredBuffer<Reservoir>       temporalReservoirs;
 StructuredBuffer<Reservoir>         previousReservoirs;
 
 Texture2D<PackedHitInfo> vbuffer;
@@ -53,47 +64,6 @@ Texture2D<PackedHitInfo> previousVbuffer;
 
 [format("rgba32f")]
 RWTexture2D<float4> outputImage;
-
-// The proposal is uniform over active groups, then over lights within the selected group.
-bool selectLight(inout SampleGenerator state, out LightSampleRef light, out float invSourcePdf)
-{
-    const uint emissiveCount = USE_EMISSIVE_LIGHTS != 0 ? gScene.lightCollection.getTriangleCount() : 0u;
-    const uint analyticCount = USE_ANALYTIC_LIGHTS != 0 ? gScene.getLightCount() : 0u;
-    const uint emissiveGroups = uint(emissiveCount > 0);
-    const uint analyticGroups = uint(analyticCount > 0);
-    const uint groupCount = emissiveGroups + analyticGroups + uint(HAS_ENV);
-    if (groupCount == 0)
-    {
-        light = {};
-        invSourcePdf = 0.f;
-
-        return false;
-    }
-
-    const uint groupIndex = min(uint(sampleNext1D(state) * groupCount), groupCount - 1u);
-    uint       lightCount;
-    if (groupIndex < emissiveGroups)
-    {
-        light.group = LightGroup::Emissive;
-        lightCount = emissiveCount;
-    }
-    else if (groupIndex < emissiveGroups + analyticGroups)
-    {
-        light.group = LightGroup::Analytic;
-        lightCount = analyticCount;
-    }
-    else
-    {
-        light.group = LightGroup::Environment;
-        lightCount = 1u;
-    }
-
-    light.lightIndex = min(uint(sampleNext1D(state) * lightCount), lightCount - 1u);
-    light.uv = sampleNext2D(state);
-    invSourcePdf = float(groupCount) * float(lightCount);
-
-    return true;
-}
 
 bool sampleSelectedLight(const float3 posW, const LightSampleRef light, out DirectLightSample sample)
 {
@@ -152,15 +122,15 @@ Reservoir getHistoryReservoir(
     const HitInfo               hit,
     const float3                normalW,
     const uint2                 frameDim,
+    out HitInfo                 historyHit,
     inout SampleGenerator       state
 )
 {
     const Reservoir kEmptyReservoir = {};
+    historyHit = makeInvalidHit();
 
     static const uint  kSearchCount = 9;
     static const float kSearchRadius = 4.f;
-    static const float kNormalThreshold = 0.5f;
-    static const float kDepthThreshold = 0.1f;
 
     const float3 previousPosW = gScene.getPrevPosW(hit.getTriangleHit());
     const float4 previousClip = mul(gScene.camera.data.prevViewProjMat, float4(previousPosW, 1.f));
@@ -218,6 +188,7 @@ Reservoir getHistoryReservoir(
 
         // Match the surface first; a zero-weight reservoir still carries its sample count.
         const uint previousIndex = uint(candidatePixel.x) + uint(candidatePixel.y) * frameDim.x;
+        historyHit = previousHit;
 
         return previousReservoirs[previousIndex];
     }
@@ -227,23 +198,51 @@ Reservoir getHistoryReservoir(
 
 Reservoir evalDL<MaterialInstance : IMaterialInstance>(const ShadingData sd, const MaterialInstance mi, inout SampleGenerator state)
 {
-    const uint2 pixel = DispatchRaysIndex().xy;
-    const uint  historyIndex = pixel.x + pixel.y * DispatchRaysDimensions().x;
-
-    Reservoir localHistory = {};
+    Reservoir local = {};
 
     float3 direction = float3(0.f);
     float  distance = 0.0f;
 
-    for (uint i = 0; i < kCandidateCount; ++i)
+    const uint emissiveCount = USE_EMISSIVE_LIGHTS != 0 ? gScene.lightCollection.getTriangleCount() : 0u;
+    const uint localAnalyticCount = USE_ANALYTIC_LIGHTS != 0 ? uniforms.localAnalyticLightCount : 0u;
+    const uint localLightCount = emissiveCount + localAnalyticCount;
+    const uint infiniteLightCount = USE_ANALYTIC_LIGHTS != 0 ? gScene.getLightCount() - localAnalyticCount : 0u;
+    const uint localCandidateCount = localLightCount > 0 ? kLocalLightCandidateCount : 0u;
+    const uint infiniteCandidateCount = infiniteLightCount > 0 ? kInfiniteLightCandidateCount : 0u;
+    const uint envCandidateCount = HAS_ENV != 0 ? kEnvLightCandidateCount : 0u;
+    const uint candidateCount = localCandidateCount + infiniteCandidateCount + envCandidateCount;
+
+    for (uint i = 0; i < candidateCount; ++i)
     {
-        // 选灯
         LightSampleRef light;
         float          invSourcePdf;
-        if (!selectLight(state, light, invSourcePdf))
-            break;
 
-        ++localHistory.M;
+        if (i < localCandidateCount)
+        {
+            // Local pool: emissive triangles, followed by point/rectangle lights.
+            const uint lightIndex = min(uint(sampleNext1D(state) * localLightCount), localLightCount - 1u);
+            light.group = lightIndex < emissiveCount ? LightGroup::Emissive : LightGroup::Analytic;
+            light.lightIndex = lightIndex < emissiveCount ? lightIndex : lightIndex - emissiveCount;
+            invSourcePdf = float(localLightCount) * float(candidateCount) / float(localCandidateCount);
+        }
+        else if (i < localCandidateCount + infiniteCandidateCount)
+        {
+            light.group = LightGroup::Analytic;
+            light.lightIndex = localAnalyticCount + min(uint(sampleNext1D(state) * infiniteLightCount), infiniteLightCount - 1u);
+            invSourcePdf = float(infiniteLightCount) * float(candidateCount) / float(infiniteCandidateCount);
+        }
+        else
+        {
+            light.group = LightGroup::Environment;
+            light.lightIndex = 0u;
+            invSourcePdf = float(candidateCount) / float(envCandidateCount);
+        }
+
+        light.uv = sampleNext2D(state);
+
+        // Fixed per-pool budgets use q(light) = (poolCandidates / candidateCount) / poolLightCount.
+        // Include that fraction in the weight before the final normalization by M.
+        ++local.M;
 
         // 灯内采样
         DirectLightSample dls;
@@ -258,20 +257,22 @@ Reservoir evalDL<MaterialInstance : IMaterialInstance>(const ShadingData sd, con
         // 添加到蓄水池，并筛选
         const float target = luminance(contribution);
         const float weight = target * invSourcePdf;
-        localHistory.weight += weight;
+        local.UCW += weight;
 
-        if (sampleNext1D(state) * localHistory.weight < weight)
+        if (sampleNext1D(state) * local.UCW < weight)
         {
-            localHistory.selectedLight = light;
-            localHistory.selectedtarget = target;
+            local.selectedLight = light;
+            local.selectedtarget = target;
 
             direction = dls.direction;
             distance = dls.distance;
         }
     }
 
-    if (localHistory.selectedLight.group == LightGroup::None)
-        return localHistory;
+    if (local.selectedLight.group == LightGroup::None)
+        return local;
+
+    local.UCW /= local.M * local.selectedtarget;
 
     const float3 shadowOrigin = computeRayOrigin(sd.posW, dot(sd.faceN, direction) >= 0.f ? sd.faceN : -sd.faceN);
 
@@ -279,63 +280,12 @@ Reservoir evalDL<MaterialInstance : IMaterialInstance>(const ShadingData sd, con
     // 避免不可见样本一直传播
     if (!traceShadowRay(shadowOrigin, direction, distance))
     {
-        localHistory.weight = 0.0;
+        local.UCW = 0.0;
     }
 
-    return localHistory;
+    return local;
 }
 
-Reservoir mergeReservoir<MaterialInstance : IMaterialInstance>(
-    const ShadingData sd,
-    const MaterialInstance mi,
-    Reservoir history,
-    const Reservoir local,
-    inout SampleGenerator state
-)
-{
-    Reservoir merge = {};
-
-    // RTXDI 在合并前限制历史 M；这里保存累计权重，需同比缩放以保持归一化权重不变。
-    const uint historyM = history.M;
-    const uint historyLimit = kMaxHistoryLength * local.M;
-    if (historyM > historyLimit)
-    {
-        history.M = historyLimit;
-        history.weight *= float(history.M) / float(historyM);
-    }
-
-    // 重新评估历史target
-    float historyNewTarget = 0.f;
-    if (history.weight > 0.f)
-    {
-        DirectLightSample dls;
-        if (sampleSelectedLight(sd.posW, history.selectedLight, dls))
-            historyNewTarget = luminance(mi.eval(sd, dls.direction, state) * dls.incident);
-    }
-
-    // 将历史累计权重换算到当前着色点，再与本帧候选合并。
-    const float historyNewWeight = history.selectedtarget > 0.f
-        ? history.weight * historyNewTarget / history.selectedtarget : 0.f;
-
-    merge.weight = local.weight + historyNewWeight;
-    merge.M = history.M + local.M;
-
-    if (merge.weight > 0.f)
-    {
-        if (sampleNext1D(state) * merge.weight < local.weight)
-        {
-            merge.selectedLight = local.selectedLight;
-            merge.selectedtarget = local.selectedtarget;
-        }
-        else
-        {
-            merge.selectedLight = history.selectedLight;
-            merge.selectedtarget = historyNewTarget;
-        }
-    }
-
-    return merge;
-}
 
 [shader("anyhit")]
 void scatterAnyHitMain(inout ScatterRayPayload payload, BuiltInTriangleIntersectionAttributes attributes)
@@ -351,60 +301,256 @@ void visibilityAnyHitMain(inout ShadowRayData payload, BuiltInTriangleIntersecti
         IgnoreHit();
 }
 
-[shader("raygeneration")]
-void raygenMain()
+void localAndTemporal(const uint2 pixel, const uint2 frameDim, inout SampleGenerator state)
 {
-    uint2           pixel = DispatchRaysIndex().xy;
-    uint2           frameDim = DispatchRaysDimensions().xy;
-    SampleGenerator state = createPathSampleGenerator(pixel, frameDim.x, uniforms.sampleSeed);
-
-    RayDesc ray = gScene.camera.computeRayPinhole(pixel, frameDim).toRayDesc();
-    HitInfo hit = HitInfo(vbuffer.Load(int3(pixel, 0)));
-
-    float3    radiance = float3(0.0);
-    Reservoir local = {};
+    const uint    index = pixel.x + pixel.y * frameDim.x;
+    const HitInfo hit = HitInfo(vbuffer.Load(int3(pixel, 0)));
+    Reservoir     merged = {};
 
     if (!hit.isValid())
     {
-        EnvMapSampler envMapSampler = {};
-        radiance = envMapSampler.eval(ray.Direction);
+        temporalReservoirs[index] = merged;
+
+        return;
     }
-    else
+
+    // 当前表面与初始候选。
+    const RayDesc                  ray = gScene.camera.computeRayPinhole(pixel, frameDim).toRayDesc();
+    const ShadingData              sd = loadShadingData(hit, ray.Origin, ray.Direction);
+    const StandardMaterialInstance mi = gScene.materials.getMaterialInstance(sd);
+    const Reservoir                local = evalDL(sd, mi, state);
+
+    // 匹配历史表面，截断历史样本数。
+    HitInfo   historyHit;
+    Reservoir history = getHistoryReservoir(
+        previousReservoirs, previousVbuffer, hit, sd.frame.N, frameDim, historyHit, state
+    );
+
+    history.M = min(history.M, kMaxHistoryLength * local.M);
+    merged.M = local.M + history.M;
+
+    // 在当前表面重新评估历史样本的 target。
+    float             sourceTarget = 0.f;
+    DirectLightSample sourceSample = {};
+    if (history.UCW > 0.f && sampleSelectedLight(sd.posW, history.selectedLight, sourceSample))
+        sourceTarget = luminance(mi.eval(sd, sourceSample.direction, state) * sourceSample.incident);
+
+    const float sourceWeight = history.M * sourceTarget * history.UCW;
+    const float localWeight = local.M * local.selectedtarget * local.UCW;
+    const float allWeight = sourceWeight + localWeight;
+
+    if (allWeight <= 0.f)
     {
-        const ShadingData              sd = loadShadingData(hit, ray.Origin, ray.Direction);
-        const StandardMaterialInstance mi = gScene.materials.getMaterialInstance(sd);
-        radiance += mi.getProperties(sd).emission;
+        temporalReservoirs[index] = merged;
 
-        local = evalDL(sd, mi, state);
+        return;
+    }
 
-        const Reservoir history = getHistoryReservoir(previousReservoirs, previousVbuffer, hit, sd.frame.N, frameDim, state);
+    // 按权重选择样本，再检查它在另一表面的 support。
+    const bool selectedLocal = sampleNext1D(state) * allWeight < localWeight;
+    const uint selectedM = selectedLocal ? local.M : history.M;
+    merged.selectedLight = selectedLocal ? local.selectedLight : history.selectedLight;
+    merged.selectedtarget = selectedLocal ? local.selectedtarget : sourceTarget;
 
-        // 时域合并
-        local = mergeReservoir(sd, mi, history, local, state);
-
-        // evaluate light 并且有 visibility
-        if (local.weight > 0.f)
+    bool supportedAtOtherSurface = false;
+    if (selectedLocal)
+    {
+        if (history.M > 0)
         {
-            DirectLightSample dls;
-            if (sampleSelectedLight(sd.posW, local.selectedLight, dls))
+            // 几何、材质或光源变化会清空历史；有效历史只需恢复上一帧观察方向。
+            const TriangleHit historyTriangle = historyHit.getTriangleHit();
+            const VertexData  historyVertex = gScene.getVertexData(historyTriangle);
+            const ShadingData historySd = gScene.materials.prepareShadingData(
+                historyVertex, gScene.getMaterialID(historyTriangle.instanceID),
+                normalize(gScene.camera.data.prevPosW - historyVertex.posW)
+            );
+            const StandardMaterialInstance historyMi = gScene.materials.getMaterialInstance(historySd);
+
+            DirectLightSample historySample;
+            if (sampleSelectedLight(historySd.posW, local.selectedLight, historySample))
             {
-                const float3 shadowOrigin = computeRayOrigin(sd.posW, dot(sd.faceN, dls.direction) >= 0.f ? sd.faceN : -sd.faceN);
-                if (traceShadowRay(shadowOrigin, dls.direction, dls.distance))
+                const float historyTarget = luminance(
+                    historyMi.eval(historySd, historySample.direction, state) * historySample.incident
+                );
+                if (historyTarget > 0.f)
                 {
-                    const float3 contribution = mi.eval(sd, dls.direction, state) * dls.incident;
-                    const float weight = local.weight / float(local.M) / local.selectedtarget;
-                    radiance += contribution * weight;
-                }
-                else
-                {
-                    // 与初始采样一致，阻止不可见样本继续传播。
-                    local.weight = 0.f;
+                    const float3 shadowNormal = dot(historySd.faceN, historySample.direction) >= 0.f
+                        ? historySd.faceN : -historySd.faceN;
+                    const float3 shadowOrigin = computeRayOrigin(historySd.posW, shadowNormal);
+                    supportedAtOtherSurface = traceShadowRay(shadowOrigin, historySample.direction, historySample.distance);
                 }
             }
         }
     }
+    else if (sourceTarget > 0.f)
+    {
+        const float3 shadowNormal = dot(sd.faceN, sourceSample.direction) >= 0.f ? sd.faceN : -sd.faceN;
+        const float3 shadowOrigin = computeRayOrigin(sd.posW, shadowNormal);
+        supportedAtOtherSurface = traceShadowRay(shadowOrigin, sourceSample.direction, sourceSample.distance);
+    }
 
-    const uint historyIndex = pixel.x + pixel.y * frameDim.x;
-    reservoirHistory[historyIndex] = local;
-    outputImage[pixel] = float4(radiance, 1.0);
+    // 两个表面都支持时计入双方 M，否则只计入样本来源的 M。
+    merged.UCW = supportedAtOtherSurface
+        ? allWeight / (merged.selectedtarget * merged.M)
+        : allWeight / (merged.selectedtarget * selectedM);
+
+    // local 样本已通过本像素的可见性测试；history 样本复用上面缓存的测试结果。
+    const bool visibleAtCurrent = selectedLocal || supportedAtOtherSurface;
+
+    // 与 local 一致：temporal 合并后本像素不可见则清零 UCW、保留 M；后续复用按来源表面的 support 归一化。
+    if (!visibleAtCurrent)
+        merged.UCW = 0.f;
+
+    temporalReservoirs[index] = merged;
+}
+
+void spatialAndFinal(const uint2 pixel, const uint2 frameDim, inout SampleGenerator state)
+{
+    const uint    index = pixel.x + pixel.y * frameDim.x;
+    const RayDesc ray = gScene.camera.computeRayPinhole(pixel, frameDim).toRayDesc();
+    const HitInfo hit = HitInfo(vbuffer.Load(int3(pixel, 0)));
+    Reservoir     merged = {};
+
+    if (!hit.isValid())
+    {
+        EnvMapSampler envMapSampler = {};
+
+        reservoirHistory[index] = merged;
+        outputImage[pixel] = float4(envMapSampler.eval(ray.Direction), 1.f);
+
+        return;
+    }
+
+    const ShadingData              sd = loadShadingData(hit, ray.Origin, ray.Direction);
+    const StandardMaterialInstance mi = gScene.materials.getMaterialInstance(sd);
+    const float                    depth = mul(gScene.camera.data.viewProjMat, float4(sd.posW, 1.f)).w;
+    float3                         radiance = mi.getProperties(sd).emission;
+
+    // 第一遍：自身加空间邻居。缓存通过表面匹配的像素，第二遍使用完全相同的一批来源。
+    uint2             sourcePixels[kSpatialSampleCount + 1];
+    uint              sourceCount = 0;
+    float             allWeight = 0.f;
+    DirectLightSample selectedSample = {};
+    float3            selectedContribution = float3(0.f);
+
+    for (uint i = 0; i <= kSpatialSampleCount; ++i)
+    {
+        uint2 sourcePixel = pixel;
+        if (i > 0)
+        {
+            const float2 u = sampleNext2D(state);
+            const float  radius = kSpatialRadius * sqrt(u.x);
+            const float  angle = 2.f * M_PI * u.y;
+            const int2   neighborPixel = int2(pixel) + int2(round(radius * float2(cos(angle), sin(angle))));
+            if (any(neighborPixel < 0) || any(neighborPixel >= int2(frameDim)) || all(neighborPixel == int2(pixel)))
+                continue;
+
+            const HitInfo neighborHit = HitInfo(vbuffer.Load(int3(neighborPixel, 0)));
+            if (!neighborHit.isValid())
+                continue;
+
+            const VertexData neighbor = gScene.getVertexData(neighborHit.getTriangleHit());
+            const float      neighborDepth = mul(gScene.camera.data.viewProjMat, float4(neighbor.posW, 1.f)).w;
+            if (dot(sd.frame.N, neighbor.normalW) < kNormalThreshold ||
+                abs(depth - neighborDepth) > kDepthThreshold * max(depth, neighborDepth))
+                continue;
+
+            sourcePixel = uint2(neighborPixel);
+        }
+
+        const uint      sourceIndex = sourcePixel.x + sourcePixel.y * frameDim.x;
+        const Reservoir source = temporalReservoirs[sourceIndex];
+        sourcePixels[sourceCount++] = sourcePixel;
+
+        // 零权重来源也保留 M，并参与第二遍的 support 检查。
+        merged.M += source.M;
+        if (source.UCW <= 0.f)
+            continue;
+
+        DirectLightSample sourceSample;
+        if (!sampleSelectedLight(sd.posW, source.selectedLight, sourceSample))
+            continue;
+
+        const float3 contribution = mi.eval(sd, sourceSample.direction, state) * sourceSample.incident;
+        const float  target = luminance(contribution);
+        const float  weight = source.UCW * target * source.M;
+        allWeight += weight;
+
+        if (sampleNext1D(state) * allWeight < weight)
+        {
+            merged.selectedLight = source.selectedLight;
+            merged.selectedtarget = target;
+            selectedSample = sourceSample;
+            selectedContribution = contribution;
+        }
+    }
+
+    if (allWeight <= 0.f)
+    {
+        reservoirHistory[index] = merged;
+        outputImage[pixel] = float4(radiance, 1.f);
+
+        return;
+    }
+
+    // 第二遍：自身 target 已非零，只追踪一次可见性，并缓存给 final 使用。
+    const float3 shadowNormal = dot(sd.faceN, selectedSample.direction) >= 0.f ? sd.faceN : -sd.faceN;
+    const float3 shadowOrigin = computeRayOrigin(sd.posW, shadowNormal);
+    const bool   visibleAtCurrent = traceShadowRay(shadowOrigin, selectedSample.direction, selectedSample.distance);
+    uint         visibleM = visibleAtCurrent ? temporalReservoirs[index].M : 0;
+
+    for (uint i = 1; i < sourceCount; ++i)
+    {
+        const uint2                    sourcePixel = sourcePixels[i];
+        const uint                     sourceIndex = sourcePixel.x + sourcePixel.y * frameDim.x;
+        const HitInfo                  sourceHit = HitInfo(vbuffer.Load(int3(sourcePixel, 0)));
+        const RayDesc                  sourceRay = gScene.camera.computeRayPinhole(sourcePixel, frameDim).toRayDesc();
+        const ShadingData              sourceSd = loadShadingData(sourceHit, sourceRay.Origin, sourceRay.Direction);
+        const StandardMaterialInstance sourceMi = gScene.materials.getMaterialInstance(sourceSd);
+
+        DirectLightSample sourceSample;
+        if (!sampleSelectedLight(sourceSd.posW, merged.selectedLight, sourceSample))
+            continue;
+
+        const float sourceTarget = luminance(sourceMi.eval(sourceSd, sourceSample.direction, state) * sourceSample.incident);
+        if (sourceTarget <= 0.f)
+            continue;
+
+        const float3 sourceShadowNormal = dot(sourceSd.faceN, sourceSample.direction) >= 0.f ? sourceSd.faceN : -sourceSd.faceN;
+        const float3 sourceShadowOrigin = computeRayOrigin(sourceSd.posW, sourceShadowNormal);
+        if (traceShadowRay(sourceShadowOrigin, sourceSample.direction, sourceSample.distance))
+            visibleM += temporalReservoirs[sourceIndex].M;
+    }
+
+    // M 保留全部来源的样本数；UCW 仅用 target 非零且可见该样本的来源 M 归一化。
+    merged.UCW = allWeight / merged.selectedtarget / visibleM;
+
+    // 与 local 一致：spatial 合并后本像素不可见则清零 UCW、保留 M；后续复用按来源表面的 support 归一化。
+    if (!visibleAtCurrent)
+        merged.UCW = 0.f;
+
+    // Final：复用本像素缓存的可见性和贡献，UCW 已归一化，不再除以 M 或 target。
+    if (visibleAtCurrent)
+        radiance += selectedContribution * merged.UCW;
+
+    reservoirHistory[index] = merged;
+    outputImage[pixel] = float4(radiance, 1.f);
+}
+
+[shader("raygeneration")]
+void raygenMain()
+{
+    const uint2     pixel = DispatchRaysIndex().xy;
+    const uint2     frameDim = DispatchRaysDimensions().xy;
+    const uint      seed = uniforms.spatialPass != 0 ? uniforms.sampleSeed ^ kSpatialSeedSalt : uniforms.sampleSeed;
+    SampleGenerator state = createPathSampleGenerator(pixel, frameDim.x, seed);
+
+    if (uniforms.spatialPass == 0)
+    {
+        localAndTemporal(pixel, frameDim, state);
+    }
+    else
+    {
+        spatialAndFinal(pixel, frameDim, state);
+    }
 }

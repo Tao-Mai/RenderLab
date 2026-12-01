@@ -18,6 +18,8 @@ public:
         float     fieldOfView;
         float     nearPlane;
         float     farPlane;  // Zero denotes an infinite source projection.
+        float     lensRadius = 0.0f;
+        float     focalDistance = 1e6f;
     };
 
     struct Light

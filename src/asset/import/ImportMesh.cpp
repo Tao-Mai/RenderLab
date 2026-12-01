@@ -3,6 +3,7 @@
 #include "asset/AssetManager.h"
 #include "asset/import/AssimpImport.h"
 #include "asset/import/GltfImport.h"
+#include "asset/import/PbrtImport.h"
 #include "asset/import/ImportId.h"
 #include "core/Context.h"
 
@@ -14,7 +15,7 @@
 
 namespace
 {
-bool isGltf(const std::filesystem::path& path)
+std::string modelExtension(const std::filesystem::path& path)
 {
     std::string extension = path.extension().string();
     std::ranges::transform(
@@ -22,7 +23,8 @@ bool isGltf(const std::filesystem::path& path)
         extension.begin(),
         [](unsigned char value) { return static_cast<char>(std::tolower(value)); }
     );
-    return extension == ".gltf" || extension == ".glb";
+
+    return extension;
 }
 }  // namespace
 
@@ -53,8 +55,11 @@ ModelImport::ModelImport(const std::filesystem::path& path) : source(std::filesy
 std::shared_ptr<ModelImport> ModelImport::open(const std::filesystem::path& source)
 {
     CHECK(!source.empty());
-    if (isGltf(source))
+    const auto extension = modelExtension(source);
+    if (extension == ".gltf" || extension == ".glb")
         return std::make_shared<GltfImport>(source);
+    if (extension == ".pbrt")
+        return std::make_shared<PbrtImport>(source);
 
     CHECK(AssimpImport::supports(source), "unsupported model source: {}", source.string());
     return std::make_shared<AssimpImport>(source);

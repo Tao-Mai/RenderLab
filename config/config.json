@@ -1,7 +1,7 @@
 {
     "assets": "../assets",
     "initialScene": {
-        "value": "cornell_box"
+        "value": "veach_bidir"
     },
     "editor": {
         "width": 1592,
@@ -14,24 +14,29 @@
             }
         },
         "uiExpanded": {
-            "debug": true,
+            "accumulate": true,
+            "debug": false,
             "falcor": false,
+            "falcor/FalcorSimplePostFX/Lens FX": true,
+            "falcor/FalcorSimplePostFX/Offset/Power/Scale (color)": false,
+            "falcor/FalcorSimplePostFX/Offset/Power/Scale (luma)": false,
+            "falcor/FalcorSimplePostFX/Saturation": false,
             "pathTracer": true
         }
     },
     "renderer": {
-        "graph": "Restir",
+        "graph": "Minimal",
         "graphs": {
             "minimal": {
                 "parameters": {
-                    "accumulate": false,
+                    "accumulate": true,
                     "hdr": true,
                     "postProcess": "Falcor",
                     "bloom": true
                 },
                 "passes": {
                     "pathTracer": {
-                        "maxBounces": 1
+                        "maxBounces": 0
                     },
                     "exposure": {
                         "mode": "Manual",
@@ -109,7 +114,7 @@
             },
             "restir": {
                 "parameters": {
-                    "accumulate": false,
+                    "accumulate": true,
                     "hdr": true,
                     "postProcess": "Falcor",
                     "bloom": true

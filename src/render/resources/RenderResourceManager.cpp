@@ -32,12 +32,17 @@ void RenderResourceManager::init(rhi::IDevice& target, const AssetManager& targe
     assets = &targetAssets;
 }
 
-void RenderResourceManager::shutdown() noexcept
+void RenderResourceManager::clear()
 {
     environmentMaps.clear();
     meshes.clear();
     textures.clear();
     samplers.clear();
+}
+
+void RenderResourceManager::shutdown() noexcept
+{
+    clear();
     device = nullptr;
     assets = nullptr;
 }

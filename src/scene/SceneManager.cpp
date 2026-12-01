@@ -42,6 +42,24 @@ void SceneManager::setLayer(SceneLayer::ID id)
         selections.insert_or_assign(activeScene.id.value, activeLayer);
 }
 
+void SceneManager::captureCamera()
+{
+    auto& assets = *context().assetManager;
+
+    // Keep live layers out of the asset; make the newest capture its startup camera.
+    auto savedScene = assets.get(activeScene.id);
+    savedScene.camera = activeScene.camera;
+    savedScene.cameraCaptures.push_back(activeScene.camera);
+    assets.save(std::move(savedScene));
+
+    activeScene.cameraCaptures.push_back(activeScene.camera);
+}
+
+void SceneManager::loadCamera(std::size_t captureIndex)
+{
+    activeScene.camera = activeScene.cameraCaptures[captureIndex];
+}
+
 void SceneManager::applyLayer(SceneLayer::ID id)
 {
     if (activeLayer == id)

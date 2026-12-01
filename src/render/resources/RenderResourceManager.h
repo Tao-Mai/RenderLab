@@ -32,6 +32,7 @@ public:
     ~RenderResourceManager();
 
     void init(rhi::IDevice& device, const AssetManager& assets);
+    void clear();
     void shutdown() noexcept;
 
     [[nodiscard]] const GpuMesh& loadMesh(const MeshAsset::ID& id, rhi::ICommandEncoder& commands);

@@ -2,6 +2,7 @@
 
 #include "render/RhiUtils.h"
 
+#include <algorithm>
 #include <cmath>
 #include <glm/geometric.hpp>
 #include <glm/matrix.hpp>
@@ -83,7 +84,13 @@ bool AnalyticLights::update(
     }
 
     CHECK(lights.size() <= kMaxAnalyticLights, "scene has {} analytic lights; maximum is {}", lights.size(), kMaxAnalyticLights);
-    
+
+    const auto infiniteBegin = std::partition(lights.begin(), lights.end(), [](const LightData& light)
+    {
+        return light.type != LightType::Directional;
+    });
+    localLightCount = static_cast<uint32_t>(infiniteBegin - lights.begin());
+
     if (!lights.empty())
     {
         const auto bytes = lights.size() * sizeof(LightData);

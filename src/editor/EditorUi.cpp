@@ -2,6 +2,7 @@
 
 #include "asset/AssetManager.h"
 #include "core/Context.h"
+#include "editor/Editor.h"
 #include "editor/Gui.h"
 #include "editor/PassEditor.h"
 #include "render/Renderer.h"
@@ -9,6 +10,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <format>
 #include <glm/common.hpp>
 #include <glm/vec2.hpp>
 #include <imgui.h>
@@ -81,6 +83,35 @@ void drawSceneLayers(const Scene& scene)
         if (ImGui::RadioButton(layer->name.c_str(), sceneManager.layerId() == layer->id))
             sceneManager.setLayer(layer->id);
     }
+}
+
+void drawCamera(const Scene& scene)
+{
+    if (!ImGui::CollapsingHeader("Camera", ImGuiTreeNodeFlags_DefaultOpen))
+        return;
+
+    auto& sceneManager = *context().sceneManager;
+    if (ImGui::Button("Capture"))
+        sceneManager.captureCamera();
+    ImGui::SetItemTooltip("Add a camera capture to this scene and use it the next time the scene is loaded.");
+
+    ImGui::SameLine();
+    ImGui::BeginDisabled(scene.cameraCaptures.empty());
+    if (ImGui::BeginCombo("Load", "Select capture"))
+    {
+        for (std::size_t captureIndex = scene.cameraCaptures.size(); captureIndex-- > 0;)
+        {
+            const auto label = std::format("Capture {}", captureIndex + 1);
+            if (ImGui::Selectable(label.c_str()))
+            {
+                sceneManager.loadCamera(captureIndex);
+                context().editor->camera().resetNavigation();
+            }
+        }
+        ImGui::EndCombo();
+    }
+    ImGui::EndDisabled();
+    ImGui::SetItemTooltip("Restore a camera capture from this scene. Most recent first.");
 }
 }  // namespace
 
@@ -246,6 +277,7 @@ std::optional<Scene::ID> EditorUI::drawControls(const Scene& scene)
     drawSceneLayers(scene);
     auto& settings = context().config.editor;
     ImGui::Checkbox("Scene objects", &settings.showSceneObjects);
+    drawCamera(scene);
 
     auto& renderer = *context().renderer;
     renderer.renderUI({renderer.getDevice(), scene.camera});

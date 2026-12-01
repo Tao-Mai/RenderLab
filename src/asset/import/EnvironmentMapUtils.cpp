@@ -44,14 +44,16 @@ namespace asset_import::environment_map
 [[nodiscard]] std::array<float, 4> sampleEquirectangular(
     const float* image, uint32_t width, uint32_t height, const glm::vec3& direction)
 {
-    const float longitude = std::atan2(direction.x, direction.z);
+    // Match Falcor's world_to_latlong_map: the map center faces -Z.
+    const float longitude = std::atan2(direction.x, -direction.z);
     const float latitude  = std::acos(std::clamp(direction.y, -1.0f, 1.0f));
-    const float x         = (0.5f - longitude / (2.0f * std::numbers::pi_v<float>)) *
-        static_cast<float>(width - 1);
+
+    // Normalized texture coordinates address texel centers at (i + 0.5) / size.
+    const float x = (longitude / (2.0f * std::numbers::pi_v<float>) + 0.5f) * static_cast<float>(width) - 0.5f;
     const float y = std::clamp(latitude / std::numbers::pi_v<float> *
-                               static_cast<float>(height - 1),
-                               0.0f,
-                               static_cast<float>(height - 1));
+                                  static_cast<float>(height) - 0.5f,
+                              0.0f,
+                              static_cast<float>(height - 1));
     const int   x0 = static_cast<int>(std::floor(x));
     const int   y0 = std::clamp(static_cast<int>(std::floor(y)), 0, static_cast<int>(height) - 1);
     const int   x1 = x0 + 1;

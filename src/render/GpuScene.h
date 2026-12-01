@@ -76,6 +76,7 @@ public:
 
     [[nodiscard]] uint64_t sceneGeneration() const { return generation; }
     [[nodiscard]] uint32_t analyticLightCount() const { return lightCount; }
+    [[nodiscard]] uint32_t localAnalyticLightCount() const;
     [[nodiscard]] bool hasEnvironment() const { return environment != nullptr; }
     [[nodiscard]] bool useAnalyticLights() const { return !analytic.data().empty(); }
     [[nodiscard]] bool useEmissiveLights() const { return emissive.count() != 0; }
