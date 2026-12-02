@@ -39,8 +39,9 @@ struct Parameters
 
 struct Entity
 {
-    std::string type;
-    Parameters  parameters;
+    std::string           type;
+    Parameters            parameters;
+    std::filesystem::path directory;
 };
 
 using MaterialRef = std::variant<std::monostate, uint32_t, std::string>;
@@ -60,6 +61,7 @@ struct ParsedScene
     glm::mat4                                    worldFromCamera{1.0f};
     std::vector<Entity>                          materials;
     std::map<std::string, uint32_t, std::less<>> namedMaterials;
+    std::map<std::string, Entity, std::less<>>   textures;
     std::vector<Shape>                           shapes;
 };
 

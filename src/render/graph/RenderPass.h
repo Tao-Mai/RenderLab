@@ -9,6 +9,7 @@
 
 #include <cstdint>
 #include <functional>
+#include <initializer_list>
 #include <map>
 #include <memory>
 #include <optional>
@@ -112,6 +113,10 @@ protected:
     {
     }
     void requestRecompile() { mPassChangedCB(); }
+    bool consumeOptionsChanged(const RenderData& renderData, bool& optionsChanged) const;
+    bool prepareSceneOrClear(
+        RenderContext& context, const RenderData& renderData, std::initializer_list<const char*> clearOutputs
+    ) const;
 
     rhi::ComPtr<rhi::IDevice> mpDevice;
     GpuScene*                mpScene = nullptr;

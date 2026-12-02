@@ -32,3 +32,14 @@ rhi::Format ShaderLayout::storageImageFormat(std::string_view name) const
         default: LOG_FATAL("unsupported storage image format {} for '{}'", int(format), name);
     }
 }
+
+size_t ShaderLayout::typeStride(std::string_view name) const
+{
+    auto* type = reflection->findTypeByName(std::string{name}.c_str());
+    CHECK(type, "shader type '{}' is missing", name);
+
+    auto* typeLayout = reflection->getTypeLayout(type);
+    CHECK(typeLayout);
+
+    return typeLayout->getStride();
+}

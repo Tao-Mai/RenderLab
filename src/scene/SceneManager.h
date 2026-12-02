@@ -11,6 +11,7 @@ public:
     void loadDefaultScene();
     void load(const Scene::ID& id);
     void load(const Scene& scene);
+    void loadSource(const std::filesystem::path& path);
     void setLayer(SceneLayer::ID id);
     void captureCamera();
     void loadCamera(std::size_t captureIndex);
@@ -20,11 +21,13 @@ public:
     [[nodiscard]] const Scene& scene() const noexcept { return activeScene; }
     [[nodiscard]] const SceneLayer::ID& layerId() const noexcept { return activeLayer; }
     [[nodiscard]] uint64_t sceneGeneration() const { return generation; }
+    [[nodiscard]] const std::optional<std::filesystem::path>& sourcePath() const { return sceneSource; }
 
 private:
     void applyLayer(SceneLayer::ID id);
 
     Scene activeScene;
+    std::optional<std::filesystem::path> sceneSource;
     SceneLayer::ID activeLayer;
 
     std::size_t baseObjectCount = 0;

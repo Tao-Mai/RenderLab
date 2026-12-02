@@ -1,5 +1,6 @@
 #include "render/resources/RayTracingProgram.h"
 
+#include "render/GpuScene.h"
 #include "render/RhiUtils.h"
 #include "render/resources/RayType.h"
 
@@ -74,13 +75,20 @@ void RayTracingProgram::addDefine(std::string_view name, std::string_view value)
     linkRequired = true;
 }
 
+void RayTracingProgram::addDefines(const ShaderDefines& nextDefines)
+{
+    for (const auto& [name, value] : nextDefines)
+        addDefine(name, value);
+}
+
 const RayTracingProgram::Version& RayTracingProgram::getActiveVersion(ShaderManager& shaders)
 {
     if (linkRequired)
     {
         const uint32_t rayTypeCount = desc.useVisibilityRays ? kRayTypeCount : kPrimaryRayTypeCount;
         auto* program = shaders.getProgram(desc.source, shaderEntries(rayTypeCount), defines);
-        desc.validateLayout(*program);
+        if (desc.validateLayout)
+            desc.validateLayout(*program);
 
         const rhi::RayTracingPipelineDesc pipelineDesc{
             .program                 = program,
@@ -110,4 +118,9 @@ const RayTracingProgram::Version& RayTracingProgram::getActiveVersion(ShaderMana
     }
 
     return activeVersion;
+}
+
+void RayTracingProgram::submit(RenderContext& context, GpuScene& scene, const Version& version, rhi::Extent3D extent)
+{
+    scene.raytrace(*context.commands, *version.pipeline, *version.shaderTable, *version.shaderObject, extent);
 }

@@ -1,7 +1,7 @@
 # 后处理
 
-在 `Post process` 下拉框选择 `RenderLab` 或 `Falcor`。Minimal 和 ReSTIR 的用户配置分别保存在
-`renderer.graphs.minimal` 与 `renderer.graphs.restir`，各自包含 `parameters`（流程选择）和 `passes`（Pass 参数）。
+在 `Post process` 下拉框选择 `RenderLab` 或 `Falcor`。各渲染图的用户配置保存在
+`renderer.graphs` 下的 `minimal`、`restir`、`bdpt`、`photonMapping` 与 `pathReuse`，各自包含 `parameters`（流程选择）和 `passes`（Pass 参数）。
 两套后处理流程都由当前 graph 的 `Enable HDR` 控制。 [应用配置](../config/config.json)
 每个 graph 的默认配置集中在 [Config.h](../src/core/Config.h) 的 `kDefaultRenderGraphConfigurations`；
 Pass 参数属于各自 graph 的配置；仅提供 Graph 重置，恢复当前 graph 包含 Pass 参数在内的整套默认配置，不影响其他 graph。

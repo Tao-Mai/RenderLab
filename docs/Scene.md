@@ -20,6 +20,9 @@ JSON 根字段为 `id`、`kind`、`camera`、`objects`、`analyticLights`，以�
 
 SceneManager 从资产载入预览场景。GpuScene 从当前场景准备子网格、材质、解析光源和加速结构数据。
 
+`SceneManager::loadSource()` 也可以直接执行 `.pyscene` 并载入内存场景，命令行入口为 `--scene <源文件>`。
+六份 RTPM 原始脚本已下载并导入，使用方式与支持范围见 [原生 Python 场景](Pyscene.md)。
+
 场景列表以只读方式显示对象和光源名称。相机导航作用于当前预览。
 
 场景层的 JSON 放在资产目录的 `SceneLayer/` 下，字段为 `id`、`baseScene`、`name`、`objects` 和 `analyticLights`。在编辑器的 `Scene layer` 中切换方案会替换当前层并保留相机。编辑器配置按场景记录选中的层，重新打开场景时优先恢复记录，首次打开时使用场景的 `defaultLayer`。未配置默认层的场景可用 `No layer` 清除当前层及其记录。

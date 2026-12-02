@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
+#include <glm/geometric.hpp>
 #include <glm/matrix.hpp>
 
 void GpuScene::init(
@@ -38,6 +39,7 @@ SceneUpdateFlags GpuScene::update(
         generation = sceneGeneration;
         materialTable.reset();
         draws.clear();
+        sceneBounds = {};
         objectModels.clear();
         previousObjects.clear();
         meshSpans.clear();
@@ -96,9 +98,11 @@ SceneUpdateFlags GpuScene::updateObjects(std::span<const Object> objects, rhi::I
     objectModels.reserve(objects.size());
 
     size_t drawIndex = 0;
+    std::optional<Aabb> bounds;
     bool meshSetChanged = meshLayoutChanged;
     bool geometryChanged = false;
     bool materialBindingsChanged = false;
+    bool opacityChanged = false;
     for (const auto& object : objects)
     {
         const auto& asset = assets->get(object.meshId);
@@ -107,6 +111,15 @@ SceneUpdateFlags GpuScene::updateObjects(std::span<const Object> objects, rhi::I
 
         const auto& mesh = resources->loadMesh(object.meshId, commands);
         const auto model = object.transform.matrix();
+        const auto worldBounds = asset.bounds.transformed(model);
+        if (bounds)
+        {
+            bounds->min = glm::min(bounds->min, worldBounds.min);
+            bounds->max = glm::max(bounds->max, worldBounds.max);
+        }
+        else
+            bounds = worldBounds;
+
         const uint32_t matrixID = static_cast<uint32_t>(objectModels.size());
         objectModels.push_back(model);
 
@@ -117,6 +130,7 @@ SceneUpdateFlags GpuScene::updateObjects(std::span<const Object> objects, rhi::I
             const auto materialIndex = resolveMaterials
                 ? materialTable.resolve(submesh.materialId, *assets)
                 : draw.materialIndex;
+            const bool isOpaque = materialTable.data(materialIndex).alphaMode == kAlphaModeOpaque;
 
             const bool placementChanged = added || draw.mesh != &mesh || draw.firstIndex != submesh.firstIndex ||
                 draw.indexCount != submesh.indexCount || draw.model != model || draw.matrixID != matrixID;
@@ -128,6 +142,7 @@ SceneUpdateFlags GpuScene::updateObjects(std::span<const Object> objects, rhi::I
             meshSetChanged |= added || draw.mesh != &mesh;
             geometryChanged |= placementChanged;
             materialBindingsChanged |= bindingChanged;
+            opacityChanged |= added || draw.isOpaque != isOpaque;
             draw = {
                 .mesh          = &mesh,
                 .asset         = &asset,
@@ -136,10 +151,13 @@ SceneUpdateFlags GpuScene::updateObjects(std::span<const Object> objects, rhi::I
                 .firstIndex    = submesh.firstIndex,
                 .indexCount    = submesh.indexCount,
                 .materialIndex = materialIndex,
+                .isOpaque      = isOpaque,
             };
             ++drawIndex;
         }
     }
+
+    sceneBounds = bounds.value_or(Aabb{});
 
     if (drawIndex < previousDrawCount)
         draws.resize(drawIndex);
@@ -152,7 +170,7 @@ SceneUpdateFlags GpuScene::updateObjects(std::span<const Object> objects, rhi::I
     hasPrevWorldMatrices &= !drawLayoutChanged;
     instanceBuffersDirty |= geometryChanged || materialBindingsChanged;
 
-    if (geometryChanged)
+    if (geometryChanged || opacityChanged)
         acceleration.invalidate();
 
     if (objectInstancesChanged)
@@ -164,7 +182,7 @@ SceneUpdateFlags GpuScene::updateObjects(std::span<const Object> objects, rhi::I
     if (geometryChanged)
         updates |= SceneUpdateFlags::Geometry;
     if (materialBindingsChanged)
-        updates |= SceneUpdateFlags::Materials;
+        updates |= SceneUpdateFlags::Materials | SceneUpdateFlags::MaterialBindings;
 
     return updates;
 }
@@ -410,4 +428,21 @@ void GpuScene::raytrace(
     pass->bindPipeline(&pipeline, &shaderTable, &shaderObject);
     pass->dispatchRays(0, extent.width, extent.height, extent.depth);
     pass->end();
+}
+
+GpuScene::BoundingSphere GpuScene::getBoundingSphere() const
+{
+    return {
+        .center = (sceneBounds.min + sceneBounds.max) * 0.5f,
+        .radius = glm::length(sceneBounds.max - sceneBounds.min) * 0.5f,
+    };
+}
+
+ShaderDefines GpuScene::getLightingDefines() const
+{
+    return {
+        {"USE_ANALYTIC_LIGHTS", useAnalyticLights() ? "1" : "0"},
+        {"USE_EMISSIVE_LIGHTS", useEmissiveLights() ? "1" : "0"},
+        {"HAS_ENV", hasEnvironment() ? "1" : "0"},
+    };
 }

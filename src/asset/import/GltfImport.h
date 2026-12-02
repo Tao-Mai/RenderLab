@@ -16,6 +16,7 @@ public:
     explicit GltfImport(const std::filesystem::path& source);
     ~GltfImport() override;
     void visitNodes(const std::function<void(const Node&)>& visitor, float importScale = 1.0f) const override;
+    [[nodiscard]] std::string materialName(uint32_t materialIndex) const override;
 
 private:
     [[nodiscard]] AssetImporter::PreparedMesh    readMesh(std::optional<uint32_t> meshIndex) const override;

@@ -1,6 +1,8 @@
 #include "render/graph/RenderPass.h"
 
 #include "core/Logger.h"
+#include "render/GpuScene.h"
+#include "render/graph/RenderPassStandardFlags.h"
 #include <algorithm>
 #include <utility>
 
@@ -50,4 +52,34 @@ void RenderPass::CompileData::addInternalTexture(std::string name, const rhi::Te
 RenderPassReflection RenderPass::reflect(const ResourceCache::DefaultProperties&)
 {
     return RenderPassReflection(description.ports);
+}
+
+bool RenderPass::consumeOptionsChanged(const RenderData& renderData, bool& optionsChanged) const
+{
+    if (!optionsChanged)
+        return false;
+
+    renderData.getDictionary()[kRenderPassRefreshFlags] |=
+        std::to_underlying(RenderPassRefreshFlags::RenderOptionsChanged);
+    optionsChanged = false;
+
+    return true;
+}
+
+bool RenderPass::prepareSceneOrClear(
+    RenderContext& context, const RenderData& renderData, std::initializer_list<const char*> clearOutputs
+) const
+{
+    if (!mpScene)
+    {
+        float clearColor[4]{};
+        for (const auto* name : clearOutputs)
+            context.commands->clearTextureFloat(renderData.getTexture(name), rhi::kEntireTexture, clearColor);
+
+        return false;
+    }
+
+    mpScene->prepareEmissiveLights(*context.commands);
+
+    return true;
 }

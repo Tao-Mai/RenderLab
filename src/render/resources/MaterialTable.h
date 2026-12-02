@@ -7,6 +7,7 @@
 
 #include <array>
 #include <optional>
+#include <span>
 #include <unordered_map>
 #include <vector>
 
@@ -33,6 +34,8 @@ public:
     [[nodiscard]] bool upload(rhi::ICommandEncoder& commands);
     [[nodiscard]] const MaterialInfo& info(uint32_t materialIndex) const { return materialInfos[materialIndex]; }
     [[nodiscard]] const StandardMaterialData& data(uint32_t materialIndex) const { return materials[materialIndex]; }
+    [[nodiscard]] std::span<const StandardMaterialData> data() const { return materials; }
+    [[nodiscard]] MaterialTable snapshot() const;
     [[nodiscard]] uint64_t emissionRevision() const { return emissiveRevision; }
     void bind(rhi::IShaderObject& rootObject, const rhi::ShaderCursor& cursor) const;
 

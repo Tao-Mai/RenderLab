@@ -27,3 +27,17 @@ inline void ensureBufferCapacity(rhi::IDevice& device, rhi::ComPtr<rhi::IBuffer>
     rhiCheck(device.createBuffer(desc, nullptr, replacement.writeRef()));
     buffer = std::move(replacement);
 }
+
+inline void requireRayQuery(rhi::IDevice& device)
+{
+    CHECK(device.hasFeature(rhi::Feature::RayQuery), "inline ray queries are required");
+}
+
+inline void requireStorageFormat(rhi::IDevice& device, rhi::Format format, bool requireLoad = false)
+{
+    rhi::FormatSupport support;
+    rhiCheck(device.getFormatSupport(format, &support));
+    CHECK(rhi::is_set(support, rhi::FormatSupport::ShaderUavStore));
+    if (requireLoad)
+        CHECK(rhi::is_set(support, rhi::FormatSupport::ShaderUavLoad));
+}

@@ -556,6 +556,11 @@ AssetImporter::PreparedMesh GltfImport::readMesh(std::optional<uint32_t> meshInd
     return build;
 }
 
+std::string GltfImport::materialName(uint32_t materialIndex) const
+{
+    return model->materials[materialIndex].name;
+}
+
 std::vector<StandardMaterial::ID> GltfImport::importMaterials()
 {
     GltfBuild build;

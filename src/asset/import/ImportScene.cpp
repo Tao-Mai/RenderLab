@@ -85,7 +85,7 @@ AnalyticLight importLight(const ModelImport::Node& node)
 }
 }  // namespace
 
-AssetID<Scene> AssetImporter::importScene(const ImportSceneSetting& setting)
+Scene AssetImporter::loadScene(const ImportSceneSetting& setting)
 {
     CHECK(std::isfinite(setting.importScale) && setting.importScale > 0.0f);
     auto        importer = ModelImport::open(setting.source);
@@ -93,6 +93,7 @@ AssetID<Scene> AssetImporter::importScene(const ImportSceneSetting& setting)
     Scene  scene;
     scene.id = asset_import::nextId<Scene>(setting.id.empty() ? source.stem().string() : setting.id.value);
     scene.kind = setting.kind;
+    scene.environmentMap = importer->environmentMapId();
 
     std::unordered_map<uint32_t, ImportedMesh> meshes;
     std::optional<Aabb>                        sceneBounds;
@@ -174,5 +175,11 @@ AssetID<Scene> AssetImporter::importScene(const ImportSceneSetting& setting)
         bounds.max.y,
         bounds.max.z
     );
-    return context().assetManager->save<Scene>(std::move(scene));
+
+    return scene;
+}
+
+AssetID<Scene> AssetImporter::importScene(const ImportSceneSetting& setting)
+{
+    return context().assetManager->save(loadScene(setting));
 }

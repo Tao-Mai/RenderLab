@@ -9,8 +9,7 @@
 #include "core/Window.h"
 #include "render/RhiUtils.h"
 #include "render/graph/RenderPassStandardFlags.h"
-#include "render/impl/graphs/minimal/MinimalPathTracerGraph.h"
-#include "render/impl/graphs/restir/RestirPathTracerGraph.h"
+#include "algorithms/AlgorithmRegistry.h"
 #include <GLFW/glfw3.h>
 
 #define GLFW_EXPOSE_NATIVE_WIN32
@@ -26,8 +25,6 @@
 
 namespace
 {
-constexpr std::array kGraphBuilders{buildMinimalPathTracerGraph, buildRestirPathTracerGraph};
-
 constexpr std::array kRequiredDeviceFeatures{
     rhi::Feature::Surface, rhi::Feature::Rasterization, rhi::Feature::ParameterBlock, rhi::Feature::RayTracing
 };
@@ -153,8 +150,9 @@ std::shared_ptr<RenderGraph> Renderer::applyConfiguration()
     std::shared_ptr<RenderGraph> previousGraph;
     if (!mpRenderGraph || graphChanged || configuration.parameters != appliedGraphSettings)
     {
-        auto candidate = kGraphBuilders[std::to_underlying(settings.graph)](device, configuration.parameters);
-        if (!mpRenderGraph || graphChanged || !mpRenderGraph->hasSameTopology(*candidate))
+        auto candidate = buildAlgorithmGraph(settings.graph, device, configuration.parameters);
+        if (!mpRenderGraph || graphChanged || configuration.parameters.accumulate != appliedGraphSettings.accumulate ||
+            !mpRenderGraph->hasSameTopology(*candidate))
         {
             candidate->setScene(&gpuScene);
             // Keep the old graph alive until compileGraph() waits for the queue.

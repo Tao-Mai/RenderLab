@@ -7,6 +7,7 @@ function(renderlab_build_shaders)
         src/render/resources/SceneLightConstants.h)
     foreach(source IN LISTS sources)
         set(input "${RenderLab_SOURCE_DIR}/${source}")
+        # Shared shader modules keep their Falcor paths; algorithms keep their namespace.
         string(REGEX REPLACE "^src/(render/impl/)?" "" runtime_source "${source}")
         set(output "${SHADER_BINARY_DIR}/source/${runtime_source}")
         cmake_path(GET output PARENT_PATH directory)

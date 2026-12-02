@@ -4,7 +4,7 @@
 
 ## 渲染
 
-- [MinimalPathTracer](MinimalPathTracer.md) 生成 HDR 场景颜色，由渲染图选择后处理。
+- [MinimalPathTracer](../src/algorithms/minimal/README.md) 生成 HDR 场景颜色，由渲染图选择后处理。
 
 ## 材质
 

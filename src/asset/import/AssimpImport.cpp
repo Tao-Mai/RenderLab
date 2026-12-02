@@ -482,6 +482,11 @@ AssetImporter::PreparedMesh AssimpImport::readMesh(std::optional<uint32_t> meshI
     return result;
 }
 
+std::string AssimpImport::materialName(uint32_t materialIndex) const
+{
+    return scene->mMaterials[materialIndex]->GetName().C_Str();
+}
+
 std::vector<StandardMaterial::ID> AssimpImport::importMaterials()
 {
     std::vector<StandardMaterial::ID> ids{BuiltinAssets::Material::white};

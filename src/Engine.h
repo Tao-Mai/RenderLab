@@ -16,7 +16,7 @@ public:
     static void loadConfig();
     [[nodiscard]] static std::filesystem::path assetRoot();
 
-    void init();
+    void init(const std::filesystem::path& sceneSource = {});
     void run();
     void shutdown() noexcept;
 

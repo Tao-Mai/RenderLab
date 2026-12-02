@@ -137,7 +137,14 @@ std::string importAsset(
 int main(int argc, char** argv)
 {
     logger::init(argv[0]);
-    if (argc > 1)
+    std::filesystem::path sceneSource;
+    if (argc > 1 && std::string_view{argv[1]} == "--scene")
+    {
+        CHECK(argc == 3, "usage: RenderLab --scene <source.pyscene|source.pbrt|source.gltf|source.fbx>");
+        sceneSource = argv[2];
+        CHECK(!sceneSource.empty());
+    }
+    else if (argc > 1)
     {
         CHECK(argc >= 3 && (argc - 3) % 2 == 0, "{}", kImportUsage);
         ImportOptions options{std::span<char* const>{argv + 3, static_cast<size_t>(argc - 3)}};
@@ -163,7 +170,7 @@ int main(int argc, char** argv)
         return 0;
     }
     Engine engine;
-    engine.init();
+    engine.init(sceneSource);
     engine.run();
     engine.shutdown();
 }

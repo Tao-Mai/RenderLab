@@ -62,7 +62,9 @@ std::vector<rhi::AccelerationStructureInstanceDescGeneric> makeInstances(
         setInstanceTransform(instance, draw.model);
         instance.instanceID            = static_cast<uint32_t>(index);
         instance.instanceMask          = kSceneMask;
-        instance.flags                 = rhi::AccelerationStructureInstanceFlags::TriangleFacingCullDisable;
+        instance.flags = rhi::AccelerationStructureInstanceFlags::TriangleFacingCullDisable |
+            (draw.isOpaque ? rhi::AccelerationStructureInstanceFlags::ForceOpaque
+                           : rhi::AccelerationStructureInstanceFlags::NoOpaque);
         instance.accelerationStructure = meshBlasAddresses[index];
         instances.push_back(instance);
     }

@@ -9,7 +9,10 @@ void Renderer::renderUI(const PassEditorContext& input)
     auto& ctx = context();
     auto& settings = ctx.config.renderer;
     Gui::Widgets widgets(ctx.config.editor.uiExpanded);
-    widgets.dropdown("Render graph", settings.graph, {"Minimal", "ReSTIR"});
+    widgets.dropdown(
+        "Render graph", settings.graph,
+        {"Minimal", "ReSTIR", "BDPT", "Photon Mapping", "Path Reuse", "Gradient-Domain MLT", "Image-Space Control Variates"}
+    );
 
     auto& configuration = settings.graphs.get(settings.graph);
     const auto& defaults = kDefaultRenderGraphConfigurations.get(settings.graph);

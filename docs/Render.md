@@ -4,8 +4,8 @@
 
 渲染模块接收场景快照和编辑器输入。C++ 代码创建 Pass 并连接资源端口，Renderer 准备 GPU 数据并交由 RenderGraph 调度。
 
-`RenderLabCore` 编译 GPU 资源、RenderGraph 和内置 Pass。各 Pass 的 C++ 与 Slang 源码按照职责放在 [src/render](../src/render/) 对应目录。
-MinimalPathTracer 渲染场景，内置渲染图将其 HDR 颜色接入后处理。窗口呈现渲染图的首个输出，编辑器 UI 叠加在场景颜色上。 [路径追踪](MinimalPathTracer.md) · [组图实现](../src/render/impl/graphs/minimal/MinimalPathTracerGraph.cpp)
+`RenderLabCore` 统一编译 GPU 资源、RenderGraph、公共 Pass 和算法，由根目录 `CMakeLists.txt` 管理。公共渲染代码位于 [src/render](../src/render/)，算法的 Graph、Pass、参数与 Slang 源码集中在 [src/algorithms](../src/algorithms/) 对应目录。
+MinimalPathTracerPass 渲染场景，内置渲染图将其 HDR 颜色接入后处理。窗口呈现渲染图的首个输出，编辑器 UI 叠加在场景颜色上。 [路径追踪](../src/algorithms/minimal/README.md) · [算法注册](../src/algorithms/AlgorithmRegistry.cpp)
 
 Renderer 每帧提交 Scene。GpuScene 比较场景对象和资产版本，按子网格更新 GPU 实例和材质绑定。网格与子网格范围对应的 BLAS 可复用，实例几何或变换变化时重建 TLAS。相机、光源和材质数据通过具名绑定传给 Slang。 [场景更新](../src/render/GpuScene.cpp)
 
@@ -65,9 +65,11 @@ int2 previousPixel = int2(floor(previousUv * float2(frameDim)));
 | 位置 | 内容 |
 | --- | --- |
 | [Renderer.cpp](../src/render/Renderer.cpp) | 图重建、全局帧准备和提交 |
-| [MinimalPathTracerGraph.cpp](../src/render/impl/graphs/minimal/MinimalPathTracerGraph.cpp) | 路径追踪与后处理连接 |
+| [AlgorithmRegistry.cpp](../src/algorithms/AlgorithmRegistry.cpp) | 算法渲染图注册与路径追踪后处理连接 |
 | [graph/](../src/render/graph/) | RenderGraph、Pass 注册与最终出口 |
-| [impl/passes/](../src/render/impl/passes/) · [impl/raytracing/](../src/render/impl/raytracing/) | 路径追踪 Pass 与光追 Shader |
+| [algorithms/](../src/algorithms/) | 按算法组织的 Graph、Pass、参数、Shader 与实现报告 |
+| [algorithms/shared/](../src/algorithms/shared/) | 算法共用的组图函数与 Slang 辅助函数 |
+| [impl/passes/](../src/render/impl/passes/) | VBuffer、累积与 Debug 等公共 Pass |
 | [impl/postprocess/](../src/render/impl/postprocess/) | 曝光、Bloom 和色调映射 |
 | [SceneAccelerationStructures.cpp](../src/render/resources/SceneAccelerationStructures.cpp) | 场景 BLAS / TLAS 的构建与缓存 |
 | [resources/](../src/render/resources/) | GPU 资源、缓存、材质表与 Shader 管理 |

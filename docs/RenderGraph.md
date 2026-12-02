@@ -6,7 +6,11 @@
 
 ## 组图与图结构
 
-`buildMinimalPathTracerGraph()` 和 `buildRestirPathTracerGraph()` 分别创建 Minimal 与 ReSTIR 构图，按累积、HDR、后处理和 Bloom 设置连接端口，并标记呈现输出。右侧 Graph 设置前的 `Render graph` 下拉框选择当前构图，选择保存在 `renderer.graph`，随配置在正常退出时写入，下次启动恢复。Pass 将资源端口和设置绑定传给基类，`reflect()` 根据端口描述生成反射。 [Minimal 构图](../src/render/impl/graphs/minimal/MinimalPathTracerGraph.cpp) · [ReSTIR 构图](../src/render/impl/graphs/restir/RestirPathTracerGraph.cpp) · [Pass 实现](../src/render/graph/RenderPass.cpp)
+`buildGdMltGraph()` 创建 Gradient-Domain MLT 构图，在 `GdMltPass` 内累积粗图像、梯度和独立直接光，
+再由 `GradientReconstructionPass` 重建。它复用公共输出链的 HDR 与后处理，但不再叠加 `AccumulatePass`。
+参见 [实现与实验](../src/algorithms/gdmlt/README.md)。
+
+`buildAlgorithmGraph()` 统一按 `RenderGraphType` 创建各算法渲染图：单 Pass 算法通过 `buildSinglePassAlgorithmGraph()` 复用公共构图流程，多 Pass 算法（如 `buildGdMltGraph()`）连接内部 Pass 后通过 `addAlgorithmOutput()` 按累积、HDR、后处理和 Bloom 设置连接端口并标记呈现输出。右侧 Graph 设置前的 `Render graph` 下拉框选择当前构图，选择保存在 `renderer.graph`，随配置在正常退出时写入，下次启动恢复。Pass 通过 `RenderPassReflection` 声明输入输出和内部资源。 [算法注册](../src/algorithms/AlgorithmRegistry.cpp) · [公共构图](../src/algorithms/shared/AlgorithmGraph.h) · [Pass 实现](../src/render/graph/RenderPass.cpp)
 
 `DirectedGraph` 存储节点 ID、边 ID 及入边和出边。`RenderGraph` 另存实例名到节点 ID 的索引、节点上的 Pass 和属性、边两端的端口名。输出用 `(nodeId, field)` 表示并保留标记顺序，Renderer 将索引 `0` 作为呈现输出。 [图结构](../src/core/ds/DirectedGraph.h) · [RenderGraph](../src/render/graph/RenderGraph.h)
 

@@ -15,6 +15,11 @@ enum class RenderGraphType
 {
     Minimal,
     Restir,
+    Bdpt,
+    PhotonMapping,
+    PathReuse,
+    GdMlt,
+    ImageSpaceControlVariates,
 };
 
 enum class PostProcessPipeline
@@ -48,6 +53,11 @@ struct RenderGraphConfigurations
 {
     RenderGraphConfiguration minimal;
     RenderGraphConfiguration restir;
+    RenderGraphConfiguration bdpt;
+    RenderGraphConfiguration photonMapping;
+    RenderGraphConfiguration pathReuse;
+    RenderGraphConfiguration gdMlt;
+    RenderGraphConfiguration imageSpaceControlVariates;
 
     [[nodiscard]] RenderGraphConfiguration& get(RenderGraphType type)
     {
@@ -55,6 +65,11 @@ struct RenderGraphConfigurations
         {
         case RenderGraphType::Minimal: return minimal;
         case RenderGraphType::Restir: return restir;
+        case RenderGraphType::Bdpt: return bdpt;
+        case RenderGraphType::PhotonMapping: return photonMapping;
+        case RenderGraphType::PathReuse: return pathReuse;
+        case RenderGraphType::GdMlt: return gdMlt;
+        case RenderGraphType::ImageSpaceControlVariates: return imageSpaceControlVariates;
         }
 
         std::unreachable();
@@ -66,6 +81,11 @@ struct RenderGraphConfigurations
         {
         case RenderGraphType::Minimal: return minimal;
         case RenderGraphType::Restir: return restir;
+        case RenderGraphType::Bdpt: return bdpt;
+        case RenderGraphType::PhotonMapping: return photonMapping;
+        case RenderGraphType::PathReuse: return pathReuse;
+        case RenderGraphType::GdMlt: return gdMlt;
+        case RenderGraphType::ImageSpaceControlVariates: return imageSpaceControlVariates;
         }
 
         std::unreachable();
@@ -77,6 +97,11 @@ struct RenderGraphConfigurations
 inline const RenderGraphConfigurations kDefaultRenderGraphConfigurations{
     .minimal = {},
     .restir = {},
+    .bdpt = {},
+    .photonMapping = {},
+    .pathReuse = {},
+    .gdMlt = {},
+    .imageSpaceControlVariates = {},
 };
 
 struct Config

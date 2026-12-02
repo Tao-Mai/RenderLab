@@ -94,21 +94,15 @@ find_package(tinyexr CONFIG REQUIRED)
 find_package(directxtex CONFIG REQUIRED)
 find_package(mikktspace CONFIG REQUIRED)
 find_package(assimp CONFIG REQUIRED)
+find_package(reflectcpp CONFIG REQUIRED)
+find_package(Python3 3.10 REQUIRED COMPONENTS Interpreter Development.Embed)
 find_path(TINYGLTF_INCLUDE_DIR NAMES tiny_gltf.h REQUIRED)
 
-set(SHADER_SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/src/render")
+set(SHADER_SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/src")
 set(SHADER_BINARY_DIR "${RENDERLAB_RUNTIME_DIRECTORY}/shaders")
 include(cmake/Shaders.cmake)
 
 find_package(ZLIB REQUIRED)
-
-include(FetchContent)
-set(REFLECTCPP_BUILD_SHARED OFF)
-FetchContent_Declare(reflectcpp
-    URL https://codeload.github.com/getml/reflect-cpp/tar.gz/refs/tags/v0.27.1
-    URL_HASH SHA256=c50b221080687b42f852b58e651441d8130107ece17312218e5d31ce081206ea
-)
-FetchContent_MakeAvailable(reflectcpp)
 
 add_library(RenderLabCore STATIC
     src/core/Config.h
@@ -150,6 +144,8 @@ add_library(RenderLabCore STATIC
     src/asset/import/AssimpImport.cpp
     src/asset/import/PbrtImport.h
     src/asset/import/PbrtImport.cpp
+    src/asset/import/PysceneImport.h
+    src/asset/import/PysceneImport.cpp
     src/asset/import/pbrt/Scene.h
     src/asset/import/pbrt/Scene.cpp
     src/asset/import/pbrt/Material.h
@@ -179,10 +175,13 @@ add_library(RenderLabCore STATIC
     src/render/resources/RenderResourceManager.cpp
     src/render/resources/RenderResourceManager.h
     src/render/resources/ShaderData.h
+    src/render/resources/ShaderBinder.h
     src/render/resources/ShaderLayout.cpp
     src/render/resources/ShaderLayout.h
     src/render/resources/ShaderManager.cpp
     src/render/resources/ShaderManager.h
+    src/render/resources/ComputeProgram.cpp
+    src/render/resources/ComputeProgram.h
     src/render/resources/RayTracingProgram.cpp
     src/render/resources/RayTracingProgram.h
     src/render/resources/RayType.h
@@ -194,14 +193,8 @@ add_library(RenderLabCore STATIC
     src/render/graph/RenderGraphExe.h
     src/render/graph/ResourceCache.cpp
     src/render/graph/ResourceCache.h
-    src/render/impl/graphs/minimal/MinimalPathTracerGraph.cpp
-    src/render/impl/graphs/minimal/MinimalPathTracerGraph.h
-    src/render/impl/graphs/restir/RestirPathTracerGraph.cpp
-    src/render/impl/graphs/restir/RestirPathTracerGraph.h
     src/render/impl/passes/accumulate/AccumulatePass.cpp
     src/render/impl/passes/debug/DebugPass.cpp
-    src/render/impl/passes/minimal/MinimalPathTracer.cpp
-    src/render/impl/passes/restir/RestirPathTracer.cpp
     src/render/impl/passes/vbuffer/VBufferPass.cpp
     src/render/impl/postprocess/bloom/Bloom.cpp
     src/render/impl/postprocess/bloom/BloomUi.cpp
@@ -225,6 +218,49 @@ add_library(RenderLabCore STATIC
     src/editor/Gui.cpp
     src/editor/PassEditor.cpp
 )
+
+# Algorithms share RenderLabCore and are maintained in this root build file.
+target_sources(RenderLabCore PRIVATE
+    src/algorithms/AlgorithmRegistry.cpp
+    src/algorithms/AlgorithmRegistry.h
+
+    src/algorithms/shared/AlgorithmGraph.cpp
+    src/algorithms/shared/AlgorithmGraph.h
+
+    src/algorithms/minimal/MinimalPathTracerPass.cpp
+    src/algorithms/minimal/MinimalPathTracerPass.h
+    src/algorithms/minimal/MinimalPathTracerSettings.h
+
+    src/algorithms/restir/RestirPathTracerPass.cpp
+    src/algorithms/restir/RestirPathTracerPass.h
+
+    src/algorithms/bdpt/BdptPass.cpp
+    src/algorithms/bdpt/BdptPass.h
+    src/algorithms/bdpt/BdptSettings.h
+
+    src/algorithms/photon/PhotonMappingPass.cpp
+    src/algorithms/photon/PhotonMappingPass.h
+    src/algorithms/photon/PhotonMappingSettings.h
+
+    src/algorithms/path_reuse/PathReusePass.cpp
+    src/algorithms/path_reuse/PathReusePass.h
+    src/algorithms/path_reuse/PathReuseSettings.h
+
+    src/algorithms/gdmlt/GdMltGraph.cpp
+    src/algorithms/gdmlt/GdMltGraph.h
+    src/algorithms/gdmlt/GdMltPass.cpp
+    src/algorithms/gdmlt/GdMltPass.h
+    src/algorithms/gdmlt/GdMltSettings.h
+    src/algorithms/gdmlt/GdMltUi.cpp
+    src/algorithms/gdmlt/GradientReconstructionPass.cpp
+    src/algorithms/gdmlt/GradientReconstructionPass.h
+
+    src/algorithms/control_variates/ImageSpaceControlVariatesPass.cpp
+    src/algorithms/control_variates/ImageSpaceControlVariatesPass.h
+    src/algorithms/control_variates/ImageSpaceControlVariatesSettings.h
+    src/algorithms/control_variates/ImageSpaceControlVariatesUi.cpp
+)
+
 target_link_libraries(RenderLabCore PRIVATE imgui::imgui)
 set(renderlab_gui_backend_includes
     $<TARGET_PROPERTY:imgui::imgui,INTERFACE_INCLUDE_DIRECTORIES>
@@ -239,6 +275,21 @@ target_include_directories(RenderLabTextureImport PRIVATE src)
 target_compile_definitions(RenderLabTextureImport PRIVATE GLM_FORCE_DEPTH_ZERO_TO_ONE GLOG_NO_ABBREVIATED_SEVERITIES)
 target_link_libraries(RenderLabTextureImport PRIVATE RenderLabBuildOptions glm::glm glog::glog Microsoft::DirectXTex)
 target_link_libraries(RenderLabCore PRIVATE ZLIB::ZLIB RenderLabTextureImport nlohmann_json::nlohmann_json)
+target_link_libraries(RenderLabCore PUBLIC Python3::Python)
+execute_process(COMMAND "${Python3_EXECUTABLE}" -c "import sys; print(sys.base_prefix)"
+        OUTPUT_VARIABLE renderlab_python_home OUTPUT_STRIP_TRAILING_WHITESPACE COMMAND_ERROR_IS_FATAL ANY)
+file(TO_CMAKE_PATH "${renderlab_python_home}" renderlab_python_home)
+target_compile_definitions(RenderLabCore PUBLIC
+        RENDERLAB_PYTHON_HOME="${renderlab_python_home}"
+        RENDERLAB_PYSCENE_MODULE_DIRECTORY="${RENDERLAB_RUNTIME_DIRECTORY}/python"
+)
+add_custom_target(RenderLabPython
+        COMMAND ${CMAKE_COMMAND} -E make_directory "${RENDERLAB_RUNTIME_DIRECTORY}/python"
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        "${CMAKE_CURRENT_SOURCE_DIR}/src/asset/import/pyscene/falcor.py"
+        "${RENDERLAB_RUNTIME_DIRECTORY}/python/falcor.py"
+        VERBATIM)
+add_dependencies(RenderLabCore RenderLabPython)
 
 target_include_directories(RenderLabCore PUBLIC
         "${CMAKE_CURRENT_SOURCE_DIR}/src"
@@ -314,6 +365,12 @@ target_link_libraries(RenderLab PRIVATE RenderLabRuntime)
 target_precompile_headers(RenderLab REUSE_FROM RenderLabCore)
 
 renderlab_copy_runtime_libraries(RenderLabCore)
+if (WIN32)
+    add_custom_command(TARGET RenderLab POST_BUILD
+            COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            "$<TARGET_FILE:Python3::Python>" "$<TARGET_FILE_DIR:RenderLab>"
+            VERBATIM)
+endif ()
 if (BUILD_TESTING)
     add_subdirectory(test EXCLUDE_FROM_ALL)
 endif ()

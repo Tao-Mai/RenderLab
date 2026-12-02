@@ -18,7 +18,7 @@ public:
         float     fieldOfView;
         float     nearPlane;
         float     farPlane;  // Zero denotes an infinite source projection.
-        float     lensRadius = 0.0f;
+        float     lensRadius    = 0.0f;
         float     focalDistance = 1e6f;
     };
 
@@ -49,8 +49,11 @@ public:
     };
 
     virtual ~ModelImport() = default;
-    [[nodiscard]] static std::shared_ptr<ModelImport> open(const std::filesystem::path& source);
-    [[nodiscard]] const std::filesystem::path&        sourcePath() const { return source; }
+    [[nodiscard]] static std::shared_ptr<ModelImport>           open(const std::filesystem::path& source);
+    [[nodiscard]] const std::filesystem::path&                  sourcePath() const { return source; }
+    [[nodiscard]] const std::vector<StandardMaterial::ID>&      getMaterials();
+    [[nodiscard]] virtual std::string                           materialName(uint32_t materialIndex) const = 0;
+    [[nodiscard]] const std::optional<EnvironmentMapAsset::ID>& environmentMapId() const { return environmentMap; }
 
     [[nodiscard]] AssetImporter::PreparedMesh prepareMesh(std::optional<uint32_t> meshIndex = std::nullopt);
     MeshAsset::ID saveMesh(AssetImporter::PreparedMesh&& prepared, const ImportMeshSetting& setting);
@@ -62,7 +65,8 @@ protected:
     // Slot zero is the default material; source material i is stored at i + 1.
     [[nodiscard]] virtual std::vector<StandardMaterial::ID> importMaterials() = 0;
 
-    std::filesystem::path source;
+    std::filesystem::path                  source;
+    std::optional<EnvironmentMapAsset::ID> environmentMap;
 
 private:
     std::vector<StandardMaterial::ID> materialIds;

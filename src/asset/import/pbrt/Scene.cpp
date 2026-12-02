@@ -38,6 +38,7 @@
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtc/type_ptr.hpp>
 #include <iterator>
+#include <set>
 #include <type_traits>
 
 namespace pbrt
@@ -104,6 +105,7 @@ namespace
         }
 
         [[nodiscard]] const std::optional<Token>& peek() const { return current; }
+        [[nodiscard]] std::filesystem::path directory() const { return std::filesystem::path{file}.parent_path(); }
 
         Token take()
         {
@@ -303,6 +305,7 @@ namespace
         std::vector<GraphicsState>                    attributes;
         std::map<std::string, glm::mat4, std::less<>> coordinates;
         std::vector<std::filesystem::path>            includeStack;
+        std::set<std::string, std::less<>>              mediumNames;
 
         static glm::vec3 vector(Lexer& lexer)
         {
@@ -318,7 +321,7 @@ namespace
         {
             const auto type = lexer.string();
 
-            return {type, lexer.parameters(directive.location)};
+            return {type, lexer.parameters(directive.location), lexer.directory()};
         }
 
         void readFile(const std::filesystem::path& path)
@@ -454,10 +457,39 @@ namespace
                     location,
                     materialName
                 );
-                scene.materials.push_back({type, std::move(parameters)});
+                scene.materials.push_back({type, std::move(parameters), lexer.directory()});
             }
             else if (name == "NamedMaterial")
                 state.material = lexer.string();
+            else if (name == "Texture")
+            {
+                const auto textureName = lexer.string();
+                const auto valueType = lexer.string();
+                CHECK(valueType == "spectrum", "{}: unsupported texture value type '{}'", location, valueType);
+                CHECK(scene.textures.emplace(textureName, entity(lexer, directive)).second,
+                      "{}: duplicate texture '{}'", location, textureName);
+            }
+            else if (name == "MakeNamedMedium")
+            {
+                const auto mediumName = lexer.string();
+                auto parameters = lexer.parameters(location);
+                const auto type = parameters.getString("type");
+                CHECK(type == "homogeneous", "{}: unsupported medium '{}'", location, type);
+                parameters.checkSupported({"type", "scale", "sigma_a", "sigma_s"});
+                (void)parameters.getFloat("scale", 1.0f);
+                (void)parameters.getRgb("sigma_a", glm::vec3{0});
+                (void)parameters.getRgb("sigma_s", glm::vec3{0});
+                CHECK(mediumNames.insert(mediumName).second,
+                      "{}: duplicate medium '{}'", location, mediumName);
+                LOG_WARNING("{}: medium '{}' is not rendered; volume transport is unsupported", location, mediumName);
+            }
+            else if (name == "MediumInterface")
+            {
+                const auto inside = lexer.string();
+                const auto outside = lexer.string();
+                CHECK(inside.empty() || mediumNames.contains(inside), "{}: undefined medium '{}'", location, inside);
+                CHECK(outside.empty() || mediumNames.contains(outside), "{}: undefined medium '{}'", location, outside);
+            }
             else if (name == "AreaLightSource")
             {
                 auto light = entity(lexer, directive);

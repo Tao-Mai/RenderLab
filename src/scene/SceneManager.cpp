@@ -1,6 +1,7 @@
 #include "scene/SceneManager.h"
 
 #include "asset/AssetManager.h"
+#include "asset/AssetImporter.h"
 #include "core/Context.h"
 #include "core/Logger.h"
 
@@ -18,6 +19,7 @@ void SceneManager::load(const Scene& scene)
         CHECK(!object.meshId.empty(), "object '{}' requires a mesh", object.name);
 
     activeScene = scene;
+    sceneSource.reset();
     activeLayer = {};
     baseObjectCount = scene.objects.size();
     baseLightCount = scene.analyticLights.size();
@@ -29,6 +31,12 @@ void SceneManager::load(const Scene& scene)
         applyLayer(*activeScene.defaultLayer);
 
     ++generation;
+}
+
+void SceneManager::loadSource(const std::filesystem::path& path)
+{
+    load(AssetImporter::loadScene({.source = path}));
+    sceneSource = std::filesystem::absolute(path).lexically_normal();
 }
 
 void SceneManager::setLayer(SceneLayer::ID id)
@@ -47,7 +55,7 @@ void SceneManager::captureCamera()
     auto& assets = *context().assetManager;
 
     // Keep live layers out of the asset; make the newest capture its startup camera.
-    auto savedScene = assets.get(activeScene.id);
+    auto savedScene = sceneSource ? activeScene : assets.get(activeScene.id);
     savedScene.camera = activeScene.camera;
     savedScene.cameraCaptures.push_back(activeScene.camera);
     assets.save(std::move(savedScene));
@@ -89,6 +97,7 @@ void SceneManager::applyLayer(SceneLayer::ID id)
 void SceneManager::shutdown() noexcept
 {
     activeScene = {};
+    sceneSource.reset();
     activeLayer = {};
     baseObjectCount = 0;
     baseLightCount = 0;

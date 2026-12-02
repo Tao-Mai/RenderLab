@@ -4,6 +4,7 @@
 #include "asset/import/AssimpImport.h"
 #include "asset/import/GltfImport.h"
 #include "asset/import/PbrtImport.h"
+#include "asset/import/PysceneImport.h"
 #include "asset/import/ImportId.h"
 #include "core/Context.h"
 
@@ -60,6 +61,8 @@ std::shared_ptr<ModelImport> ModelImport::open(const std::filesystem::path& sour
         return std::make_shared<GltfImport>(source);
     if (extension == ".pbrt")
         return std::make_shared<PbrtImport>(source);
+    if (extension == ".pyscene")
+        return std::make_shared<PysceneImport>(source);
 
     CHECK(AssimpImport::supports(source), "unsupported model source: {}", source.string());
     return std::make_shared<AssimpImport>(source);
@@ -110,14 +113,21 @@ MeshAsset::ID AssetImporter::saveMesh(PreparedMesh&& prepared, const ImportMeshS
     return importer->saveMesh(std::move(prepared), setting);
 }
 
+const std::vector<StandardMaterial::ID>& ModelImport::getMaterials()
+{
+    if (materialIds.empty())
+        materialIds = importMaterials();
+
+    return materialIds;
+}
+
 MeshAsset::ID ModelImport::saveMesh(AssetImporter::PreparedMesh&& prepared, const ImportMeshSetting& setting)
 {
 
     CHECK(std::isfinite(setting.importScale) && setting.importScale > 0.0f);
     const auto start  = std::chrono::steady_clock::now();
     const auto meshId = asset_import::nextId<MeshAsset>(setting.id.empty() ? source.stem().string() : setting.id.value);
-    if (materialIds.empty())
-        materialIds = importMaterials();
+    const auto& ids = getMaterials();
 
     for (auto& vertex : prepared.geometry.vertices)
         vertex.position *= setting.importScale;
@@ -134,8 +144,8 @@ MeshAsset::ID ModelImport::saveMesh(AssetImporter::PreparedMesh&& prepared, cons
     {
         CHECK(submesh.materialIndex >= -1);
         const auto slot = static_cast<size_t>(submesh.materialIndex + 1);
-        CHECK(slot < materialIds.size());
-        mesh.submeshes.push_back({submesh.firstIndex, submesh.indexCount, materialIds[slot]});
+        CHECK(slot < ids.size());
+        mesh.submeshes.push_back({submesh.firstIndex, submesh.indexCount, ids[slot]});
     }
     const auto id = context().assetManager->save(std::move(mesh));
     LOG_INFO(

@@ -113,18 +113,41 @@ StandardMaterial createDefaultMaterial()
     return result;
 }
 
-StandardMaterial createMaterial(const Entity& entity)
+StandardMaterial createMaterial(const Entity& entity, const std::map<std::string, TextureBinding, std::less<>>& textures)
 {
     const auto&      parameters = entity.parameters;
     StandardMaterial result;
     result.specularParams = glm::vec4{0.0f};
 
+    const auto setReflectance = [&]
+    {
+        const auto* reflectance = parameters.find("reflectance");
+        if (reflectance && reflectance->type == "texture")
+        {
+            CHECK(reflectance->values.size() == 1, "{}: reflectance requires one texture name", parameters.location);
+            const auto found = textures.find(reflectance->values[0]);
+            CHECK(found != textures.end(), "{}: undefined texture '{}'", parameters.location, reflectance->values[0]);
+            result.baseColorTexture = found->second;
+        }
+        else
+            result.baseColor = glm::vec4{parameters.getRgb("reflectance", glm::vec3{0.5f}), 1.0f};
+    };
+
     if (entity.type == "diffuse")
     {
         parameters.checkSupported({"type", "reflectance", "displacement"});
-        result.baseColor        = glm::vec4{parameters.getRgb("reflectance", glm::vec3{0.5f}), 1.0f};
+        setReflectance();
         result.specularParams.g = 1.0f;
         result.doubleSided      = true;
+    }
+    else if (entity.type == "coateddiffuse")
+    {
+        parameters.checkSupported({"type", "reflectance", "roughness", "uroughness", "vroughness", "remaproughness",
+                                   "thickness", "eta", "maxdepth", "nsamples", "g", "albedo", "displacement"});
+        parameters.warnIgnored({"thickness", "eta", "maxdepth", "nsamples", "g", "albedo"});
+        setReflectance();
+        result.specularParams.g = getRoughness(parameters);
+        result.doubleSided = true;
     }
     else if (entity.type == "conductor")
     {

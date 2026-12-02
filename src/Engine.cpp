@@ -46,7 +46,7 @@ std::filesystem::path Engine::assetRoot()
     return (kConfigFile.parent_path() / context().config.assets).lexically_normal();
 }
 
-void Engine::init()
+void Engine::init(const std::filesystem::path& sceneSource)
 {
     Context& ctx = context();
 
@@ -68,7 +68,10 @@ void Engine::init()
     initWindow();
     ctx.window = &window;
     ctx.assetManager->init(assets);
-    ctx.sceneManager->loadDefaultScene();
+    if (sceneSource.empty())
+        ctx.sceneManager->loadDefaultScene();
+    else
+        ctx.sceneManager->loadSource(sceneSource.is_absolute() ? sceneSource : assets.parent_path() / sceneSource);
     ctx.renderer->init();
     ctx.editor->init();
 }
@@ -145,7 +148,7 @@ void Engine::shutdown() noexcept
 {
     Context& ctx = context();
 
-    if (const auto& sceneId = sceneManager->scene().id; !sceneId.empty())
+    if (const auto& sceneId = sceneManager->scene().id; !sceneId.empty() && !sceneManager->sourcePath())
         ctx.config.initialScene = sceneId;
 
     renderer->waitIdle();

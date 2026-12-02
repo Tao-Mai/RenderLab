@@ -7,6 +7,10 @@ class PbrtImport final : public ModelImport
 public:
     explicit PbrtImport(const std::filesystem::path& source);
     void visitNodes(const std::function<void(const Node&)>& visitor, float importScale = 1.0f) const override;
+    [[nodiscard]] std::string materialName(uint32_t materialIndex) const override
+    {
+        return materialNames[materialIndex];
+    }
 
 private:
     struct Mesh
@@ -22,5 +26,6 @@ private:
 
     std::vector<Mesh>             meshes;
     std::vector<StandardMaterial> materials;
+    std::vector<std::string>      materialNames;
     Camera                        camera;
 };

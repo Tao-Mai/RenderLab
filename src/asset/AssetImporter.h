@@ -86,6 +86,7 @@ public:
     prepareMesh(const std::filesystem::path& source, std::optional<uint32_t> meshIndex = std::nullopt);
     static MeshAsset::ID       saveMesh(PreparedMesh&& prepared, const ImportMeshSetting& setting);
     static AssetID<Scene> importScene(const ImportSceneSetting& setting);
+    [[nodiscard]] static Scene loadScene(const ImportSceneSetting& setting);
 
     struct LoadedImage
     {

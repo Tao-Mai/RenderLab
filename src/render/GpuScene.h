@@ -7,6 +7,7 @@
 #include "render/resources/MaterialTable.h"
 #include "render/resources/SceneAccelerationStructures.h"
 #include "render/resources/ShaderData.h"
+#include "render/resources/ShaderManager.h"
 #include "scene/Scene.h"
 
 #include <cstddef>
@@ -25,18 +26,20 @@ class ShaderManager;
 
 enum class SceneUpdateFlags : uint32_t
 {
-    None           = 0,
-    Scene          = 1 << 0,
-    Camera         = 1 << 1,
-    Geometry       = 1 << 2,
-    Materials      = 1 << 3,
-    AnalyticLights = 1 << 4,
-    Environment    = 1 << 5,
+    None             = 0,
+    Scene            = 1 << 0,
+    Camera           = 1 << 1,
+    Geometry         = 1 << 2,
+    Materials        = 1 << 3,
+    AnalyticLights   = 1 << 4,
+    Environment      = 1 << 5,
+    MaterialBindings = 1 << 6,
 };
 SLANG_RHI_ENUM_CLASS_OPERATORS(SceneUpdateFlags);
 
 inline const auto kSceneShadingUpdates = SceneUpdateFlags::Scene | SceneUpdateFlags::Geometry |
-    SceneUpdateFlags::Materials | SceneUpdateFlags::AnalyticLights | SceneUpdateFlags::Environment;
+    SceneUpdateFlags::Materials | SceneUpdateFlags::AnalyticLights | SceneUpdateFlags::Environment |
+    SceneUpdateFlags::MaterialBindings;
 
 struct GpuDraw
 {
@@ -47,6 +50,7 @@ struct GpuDraw
     uint32_t         firstIndex;
     uint32_t         indexCount;
     uint32_t         materialIndex;
+    bool             isOpaque; // Alpha mode, independent of BSDF transmission.
 };
 
 class GpuScene : private NonCopyable
@@ -63,7 +67,7 @@ public:
     );
 
     void bindSceneData(rhi::IShaderObject& object, rhi::IAccelerationStructure* tlas) const;
-    // Record before opening a ray tracing pass.
+    // Record before opening a pass that traces rays.
     [[nodiscard]] rhi::IAccelerationStructure* prepareRayTracing(rhi::ICommandEncoder& commands);
     void prepareEmissiveLights(rhi::ICommandEncoder& commands);
     void raytrace(
@@ -74,12 +78,22 @@ public:
         rhi::Extent3D             extent
     );
 
+    struct BoundingSphere
+    {
+        glm::vec3 center{0.0f};
+        float     radius = 0.0f;
+    };
+
     [[nodiscard]] uint64_t sceneGeneration() const { return generation; }
+    [[nodiscard]] const Aabb& getSceneBounds() const { return sceneBounds; }
+    [[nodiscard]] BoundingSphere getBoundingSphere() const;
+    [[nodiscard]] ShaderDefines  getLightingDefines() const;
     [[nodiscard]] uint32_t analyticLightCount() const { return lightCount; }
     [[nodiscard]] uint32_t localAnalyticLightCount() const;
     [[nodiscard]] bool hasEnvironment() const { return environment != nullptr; }
     [[nodiscard]] bool useAnalyticLights() const { return !analytic.data().empty(); }
     [[nodiscard]] bool useEmissiveLights() const { return emissive.count() != 0; }
+    [[nodiscard]] const MaterialTable& getMaterialTable() const { return materialTable; }
 
 private:
     struct MeshBufferSpan
@@ -109,6 +123,7 @@ private:
     std::optional<EnvironmentMapAsset::ID> environmentMapId;
     const GpuEnvironmentMap*               environment = nullptr;
     std::vector<GpuDraw>                   draws;
+    Aabb                                   sceneBounds;
     std::vector<glm::mat4>                 objectModels;
     std::vector<Object>                    previousObjects;
     uint64_t                               meshAssetRevision = 0;

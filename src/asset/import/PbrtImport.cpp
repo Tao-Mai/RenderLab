@@ -41,6 +41,46 @@ namespace
 constexpr float kCameraNearPlane      = 0.1f;
 constexpr float kCameraFarPlane       = 1000.0f;
 constexpr float kCameraFrameTolerance = 1e-4f;
+constexpr uint32_t kSphereSegmentsU = 32;
+constexpr uint32_t kSphereSegmentsV = 16;
+
+MeshGeometry readSphere(const pbrt::Parameters& parameters)
+{
+    parameters.checkSupported({"radius", "zmin", "zmax", "phimax"});
+    parameters.warnIgnored({"zmin", "zmax", "phimax"});
+    const auto radius = parameters.getFloat("radius", 1.0f);
+    CHECK(radius > 0, "{}: invalid sphere radius {}", parameters.location, radius);
+    MeshGeometry result;
+    for (uint32_t v = 0; v <= kSphereSegmentsV; ++v)
+        for (uint32_t u = 0; u <= kSphereSegmentsU; ++u)
+        {
+            const glm::vec2 uv{float(u) / kSphereSegmentsU, float(v) / kSphereSegmentsV};
+            const auto theta = uv.x * glm::two_pi<float>();
+            const auto phi = uv.y * glm::pi<float>();
+            const glm::vec3 normal = v == 0 ? glm::vec3{0, 1, 0} : v == kSphereSegmentsV ? glm::vec3{0, -1, 0} :
+                                    glm::vec3{std::cos(theta) * std::sin(phi), std::cos(phi), std::sin(theta) * std::sin(phi)};
+            Vertex vertex;
+            vertex.position = normal * radius;
+            vertex.normal = normal;
+            vertex.texcoord = uv;
+            result.vertices.push_back(vertex);
+        }
+    for (uint32_t v = 0; v < kSphereSegmentsV; ++v)
+        for (uint32_t u = 0; u < kSphereSegmentsU; ++u)
+        {
+            const auto i0 = v * (kSphereSegmentsU + 1) + u;
+            const auto i1 = i0 + 1;
+            const auto i2 = i0 + kSphereSegmentsU + 1;
+            const auto i3 = i2 + 1;
+            if (v > 0)
+                result.indices.insert(result.indices.end(), {i0, i1, i2});
+            if (v + 1 < kSphereSegmentsV)
+                result.indices.insert(result.indices.end(), {i2, i1, i3});
+        }
+    generateTangents(result, 0, static_cast<uint32_t>(result.indices.size()));
+
+    return result;
+}
 
 MeshGeometry readTriangleMesh(const pbrt::Parameters& parameters)
 {
@@ -115,6 +155,8 @@ MeshGeometry readShape(const pbrt::Shape& shape, const std::filesystem::path& di
         auto importer = std::make_shared<AssimpImport>(directory / filename);
         geometry      = std::move(importer->prepareMesh().geometry);
     }
+    else if (entity.type == "sphere")
+        geometry = readSphere(parameters);
     else if (entity.type == "trianglemesh")
         geometry = readTriangleMesh(parameters);
     else
@@ -172,8 +214,29 @@ PbrtImport::PbrtImport(const std::filesystem::path& path) : ModelImport(path)
 {
     const auto scene = pbrt::parseScene(source);
     camera           = readCamera(scene);
+    std::map<std::string, TextureBinding, std::less<>> textures;
+    for (const auto& [name, entity] : scene.textures)
+    {
+        const auto& parameters = entity.parameters;
+        CHECK(entity.type == "imagemap", "{}: unsupported PBRT texture '{}'", parameters.location, entity.type);
+        parameters.checkSupported({"filename", "filter", "mapping", "wrap", "uscale", "vscale", "udelta", "vdelta"});
+        CHECK(parameters.getString("mapping", "uv") == "uv", "{}: unsupported texture mapping", parameters.location);
+        CHECK(parameters.getFloat("uscale", 1) == 1 && parameters.getFloat("vscale", 1) == 1 &&
+              parameters.getFloat("udelta", 0) == 0 && parameters.getFloat("vdelta", 0) == 0,
+              "{}: texture coordinate transforms are unsupported", parameters.location);
+        CHECK(parameters.getString("wrap", "repeat") == "repeat", "{}: unsupported texture wrapping", parameters.location);
+        const auto filter = parameters.getString("filter", "bilinear");
+        CHECK(filter == "bilinear" || filter == "trilinear", "{}: unsupported texture filter '{}'", parameters.location, filter);
+        const auto filename = parameters.getString("filename");
+        CHECK(!filename.empty(), "{}: imagemap requires filename", parameters.location);
+        textures.emplace(name, TextureBinding{AssetImporter::importTexture({.source = entity.directory / filename, .colorSpace = ColorSpace::Srgb}),
+                                               BuiltinAssets::Sampler::linearRepeat});
+    }
     for (const auto& material : scene.materials)
-        materials.push_back(pbrt::createMaterial(material));
+        materials.push_back(pbrt::createMaterial(material, textures));
+    materialNames.resize(materials.size());
+    for (const auto& [name, index] : scene.namedMaterials)
+        materialNames[index] = name;
 
     std::optional<uint32_t> defaultMaterial;
     for (const auto& shape : scene.shapes)
@@ -195,10 +258,12 @@ PbrtImport::PbrtImport(const std::filesystem::path& path) : ModelImport(path)
 
         if (shape.areaLight)
         {
+            const auto materialName = materialIndex ? materialNames[*materialIndex] : std::string{};
             auto emissive =
                 pbrt::createEmissiveMaterial(*shape.areaLight, materialIndex ? &materials[*materialIndex] : nullptr);
             materialIndex = static_cast<uint32_t>(materials.size());
             materials.push_back(std::move(emissive));
+            materialNames.push_back(materialName);
         }
         else if (!materialIndex)
         {
@@ -206,13 +271,14 @@ PbrtImport::PbrtImport(const std::filesystem::path& path) : ModelImport(path)
             {
                 defaultMaterial = static_cast<uint32_t>(materials.size());
                 materials.push_back(pbrt::createDefaultMaterial());
+                materialNames.emplace_back();
             }
             materialIndex = defaultMaterial;
         }
 
         const auto name =
             shape.entity.type == "plymesh" ? shape.entity.parameters.getString("filename") : shape.entity.type;
-        meshes.push_back({name, shape.transform, readShape(shape, source.parent_path()), *materialIndex});
+        meshes.push_back({name, shape.transform, readShape(shape, shape.entity.directory), *materialIndex});
     }
     LOG_INFO("PBRT parsed '{}': {} shapes, {} StandardMaterials", source.string(), meshes.size(), materials.size());
 }

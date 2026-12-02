@@ -227,3 +227,19 @@ void MaterialTable::bind(rhi::IShaderObject& rootObject, const rhi::ShaderCursor
     }
     rhiCheck(cursor.setObject(binding));
 }
+
+MaterialTable MaterialTable::snapshot() const
+{
+    MaterialTable result = *this;
+    result.materialBindings.clear();
+
+    const std::array<std::byte, sizeof(StandardMaterialData)> empty{};
+    const auto bytes = materials.empty() ? std::span<const std::byte>{empty} : std::as_bytes(std::span{materials});
+    rhiCheck(device->createBuffer(
+        {.size = bytes.size(), .usage = rhi::BufferUsage::ShaderResource},
+        bytes.data(),
+        result.materialBuffer.writeRef()
+    ));
+
+    return result;
+}
