@@ -5,9 +5,10 @@
 #include "asset/AssetManager.h"
 #include "asset/BuiltinAssets.h"
 #include "asset/MeshGeometry.h"
-#include "asset/import/ImportId.h"
 #include "asset/import/GltfImport.h"
 #include "asset/import/GltfMaterialExtensions.h"
+#include "asset/import/ImportId.h"
+#include "asset/import/MaterialTexture.h"
 #include "core/Context.h"
 #include "core/Logger.h"
 
@@ -24,6 +25,7 @@
 #include <vector>
 
 #include <glm/gtc/matrix_transform.hpp>
+#include <glm/gtc/constants.hpp>
 #include <glm/gtc/quaternion.hpp>
 #include <glm/mat4x4.hpp>
 
@@ -33,7 +35,7 @@ constexpr float kMinimumTangentLengthSquared = 1e-12f;
 
 struct GltfBuild
 {
-    std::vector<MaterialAsset::ID>                              materialIds;
+    std::vector<StandardMaterial::ID>                              materialIds;
     std::map<std::pair<std::string, ColorSpace>, TextureAsset::ID> textureCache;
 };
 
@@ -100,92 +102,87 @@ void registerMaterials(
     const std::filesystem::path& modelDirectory,
     const std::filesystem::path& meshSource)
 {
-    GltfMaterial defaultMaterial;
-    defaultMaterial.workflow         = MaterialWorkflow::MetallicRoughness;
-    defaultMaterial.id               = asset_import::nextId<MaterialAsset>(meshSource.stem().string());
-    defaultMaterial.baseColorTexture = TextureBinding{
-        BuiltinAssets::Texture::white, BuiltinAssets::Sampler::linearRepeat};
-    build.materialIds.push_back(
-        context().assetManager->save(std::move(defaultMaterial)));
+    StandardMaterial defaultMaterial;
+    defaultMaterial.id             = asset_import::nextId<StandardMaterial>(meshSource.stem().string());
+    defaultMaterial.specularParams = {0.0f, 1.0f, 1.0f, 1.0f};
+    defaultMaterial.thinSurface    = true;
+    build.materialIds.push_back(context().assetManager->save(std::move(defaultMaterial)));
 
-    for (size_t index = 0; index < model.materials.size(); ++index)
+    for (const auto& source : model.materials)
     {
-        const tinygltf::Material& source = model.materials[index];
-        GltfMaterial              material;
-        material.id = asset_import::nextId<MaterialAsset>(meshSource.stem().string());
-
-        material.workflow = source.extensions.contains("KHR_materials_pbrSpecularGlossiness")
-            ? MaterialWorkflow::SpecularGlossiness
-            : MaterialWorkflow::MetallicRoughness;
-        if (*material.workflow == MaterialWorkflow::MetallicRoughness)
+        StandardMaterial material;
+        material.id        = asset_import::nextId<StandardMaterial>(meshSource.stem().string());
+        const auto texture = [&](const auto& info, ColorSpace colorSpace)
         {
-            const auto& pbr = source.pbrMetallicRoughness;
-            if (pbr.baseColorFactor.size() == 4)
-            {
-                material.baseColorFactor = {
-                    static_cast<float>(pbr.baseColorFactor[0]),
-                    static_cast<float>(pbr.baseColorFactor[1]),
-                    static_cast<float>(pbr.baseColorFactor[2]),
-                    static_cast<float>(pbr.baseColorFactor[3]),
-                };
-            }
-            material.metallic  = static_cast<float>(pbr.metallicFactor);
-            material.roughness = static_cast<float>(pbr.roughnessFactor);
-
-            material.baseColorTexture = TextureBinding{
-                textureIdFor(build, model, pbr.baseColorTexture.index, modelDirectory, ColorSpace::Srgb)
-                    .value_or(BuiltinAssets::Texture::white),
-                BuiltinAssets::Sampler::linearRepeat
-            };
             CHECK(
-                pbr.metallicRoughnessTexture.index < 0 || pbr.metallicRoughnessTexture.texCoord == 0,
-                "metallic-roughness textures require TEXCOORD_0: {}",
+                info.index < 0 || info.texCoord == 0,
+                "material textures require TEXCOORD_0: {}",
                 meshSource.string()
             );
-            material.metallicTexture = bindTexture(
-                textureIdFor(build, model, pbr.metallicRoughnessTexture.index, modelDirectory, ColorSpace::Linear)
+            CHECK(
+                !info.extensions.contains("KHR_texture_transform"),
+                "material texture transforms are unsupported: {}",
+                meshSource.string()
             );
-            material.roughnessTexture = material.metallicTexture;
-        }
+            const auto binding = bindTexture(textureIdFor(build, model, info.index, modelDirectory, colorSpace));
+            CHECK(info.index < 0 || binding, "invalid material texture {} in '{}'", info.index, meshSource.string());
 
-        if (source.emissiveFactor.size() == 3)
+            return binding;
+        };
+        if (!source.extensions.contains("KHR_materials_pbrSpecularGlossiness"))
         {
-            material.emissive = {
-                static_cast<float>(source.emissiveFactor[0]),
-                static_cast<float>(source.emissiveFactor[1]),
-                static_cast<float>(source.emissiveFactor[2]),
-            };
+            const auto& pbr = source.pbrMetallicRoughness;
+            CHECK(pbr.baseColorFactor.size() == 4, "invalid base color in '{}'", meshSource.string());
+            material.baseColor =
+                {pbr.baseColorFactor[0], pbr.baseColorFactor[1], pbr.baseColorFactor[2], pbr.baseColorFactor[3]};
+            material.specularParams =
+                {0.0f, static_cast<float>(pbr.roughnessFactor), static_cast<float>(pbr.metallicFactor), 1.0f};
+            material.baseColorTexture =
+                asset_import::bakeMaterialTexture(texture(pbr.baseColorTexture, ColorSpace::Srgb), material.baseColor);
+            const auto specularTexture = texture(pbr.metallicRoughnessTexture, ColorSpace::Linear);
+            material.specularTexture   = asset_import::packMetalRoughTextures(
+                specularTexture,
+                specularTexture,
+                material.specularParams.b,
+                material.specularParams.g
+            );
         }
-        material.ao               = static_cast<float>(source.occlusionTexture.strength);
-        material.normalScale      = static_cast<float>(source.normalTexture.scale);
-        material.normalTexture = bindTexture(textureIdFor(
-            build, model, source.normalTexture.index,
-            modelDirectory, ColorSpace::Linear));
-        material.aoTexture = bindTexture(textureIdFor(
-            build, model, source.occlusionTexture.index,
-            modelDirectory, ColorSpace::Linear));
-        material.emissiveTexture = bindTexture(textureIdFor(
-            build, model, source.emissiveTexture.index,
-            modelDirectory, ColorSpace::Srgb));
-        material.alphaMode   = source.alphaMode;
+        CHECK(source.emissiveFactor.size() == 3, "invalid emissive color in '{}'", meshSource.string());
+        material.emissiveColor   = {source.emissiveFactor[0], source.emissiveFactor[1], source.emissiveFactor[2]};
+        material.emissiveTexture = asset_import::bakeMaterialTexture(
+            texture(source.emissiveTexture, ColorSpace::Srgb),
+            glm::vec4{material.emissiveColor, 1.0f}
+        );
+        material.normalScale   = static_cast<float>(source.normalTexture.scale);
+        material.normalTexture = texture(source.normalTexture, ColorSpace::Linear);
+        CHECK(
+            source.alphaMode == "OPAQUE" || source.alphaMode == "MASK" || source.alphaMode == "BLEND",
+            "unknown alpha mode '{}' in '{}'",
+            source.alphaMode,
+            meshSource.string()
+        );
+        material.alphaMode   = source.alphaMode == "OPAQUE" ? AlphaMode::Opaque : AlphaMode::Mask;
         material.alphaCutoff = static_cast<float>(source.alphaCutoff);
         material.doubleSided = source.doubleSided;
+        material.thinSurface = true;
+        if (source.alphaMode == "BLEND")
+            LOG_WARNING("StandardMaterial imports BLEND as alpha testing: {}", meshSource.string());
 
         importMaterialExtensions(material, source, meshSource, [&](int textureIndex, ColorSpace colorSpace)
         {
             CHECK(textureIndex >= 0 && textureIndex < static_cast<int>(model.textures.size()),
                   "invalid material texture index {} in '{}'", textureIndex, meshSource.string());
+
             return bindTexture(textureIdFor(build, model, textureIndex, modelDirectory, colorSpace));
         });
-        build.materialIds.push_back(
-            context().assetManager->save(std::move(material)));
+        build.materialIds.push_back(context().assetManager->save(std::move(material)));
     }
 }
 
 const unsigned char* accessorData(
     const tinygltf::Model&    model,
     const tinygltf::Accessor& accessor,
-    size_t&                   stride)
+    size_t                    index)
 {
     CHECK(accessor.bufferView >= 0 && !accessor.sparse.isSparse,
           "sparse or missing glTF accessor is not supported");
@@ -194,10 +191,10 @@ const unsigned char* accessorData(
     const auto& buffer     = model.buffers.at(view.buffer);
     const int   byteStride = accessor.ByteStride(view);
     CHECK(byteStride > 0, "invalid glTF accessor stride");
-    stride = static_cast<size_t>(byteStride);
 
-    const size_t offset = view.byteOffset + accessor.byteOffset;
+    const size_t offset = view.byteOffset + accessor.byteOffset + index * static_cast<size_t>(byteStride);
     CHECK(offset < buffer.data.size(), "glTF accessor points outside its buffer");
+
     return buffer.data.data() + offset;
 }
 
@@ -216,8 +213,8 @@ glm::vec3 readVec3(
     CHECK(accessor.componentType == TINYGLTF_COMPONENT_TYPE_FLOAT &&
           accessor.type == TINYGLTF_TYPE_VEC3,
           "glTF VEC3 attribute must use float components");
-    size_t               stride = 0;
-    const unsigned char* data   = accessorData(model, accessor, stride) + index * stride;
+    const auto* data = accessorData(model, accessor, index);
+
     return {readFloat(data), readFloat(data + 4), readFloat(data + 8)};
 }
 
@@ -227,8 +224,8 @@ glm::vec4 readVec4(
     CHECK(accessor.componentType == TINYGLTF_COMPONENT_TYPE_FLOAT &&
           accessor.type == TINYGLTF_TYPE_VEC4,
           "glTF VEC4 attribute must use float components");
-    size_t stride = 0;
-    const unsigned char* data = accessorData(model, accessor, stride) + index * stride;
+    const auto* data = accessorData(model, accessor, index);
+
     return {readFloat(data), readFloat(data + 4), readFloat(data + 8), readFloat(data + 12)};
 }
 
@@ -240,8 +237,8 @@ glm::vec2 readVec2(
     CHECK(accessor.componentType == TINYGLTF_COMPONENT_TYPE_FLOAT &&
           accessor.type == TINYGLTF_TYPE_VEC2,
           "glTF VEC2 attribute must use float components");
-    size_t               stride = 0;
-    const unsigned char* data   = accessorData(model, accessor, stride) + index * stride;
+    const auto* data = accessorData(model, accessor, index);
+
     return {readFloat(data), readFloat(data + 4)};
 }
 
@@ -252,8 +249,7 @@ uint32_t readIndex(
 {
     CHECK(accessor.type == TINYGLTF_TYPE_SCALAR, "glTF index accessor must be scalar");
 
-    size_t               stride = 0;
-    const unsigned char* data   = accessorData(model, accessor, stride) + index * stride;
+    const auto* data = accessorData(model, accessor, index);
     switch (accessor.componentType)
     {
         case TINYGLTF_COMPONENT_TYPE_UNSIGNED_BYTE:
@@ -560,7 +556,12 @@ AssetImporter::PreparedMesh GltfImport::readMesh(std::optional<uint32_t> meshInd
     return build;
 }
 
-std::vector<MaterialAsset::ID> GltfImport::importMaterials()
+std::string GltfImport::materialName(uint32_t materialIndex) const
+{
+    return model->materials[materialIndex].name;
+}
+
+std::vector<StandardMaterial::ID> GltfImport::importMaterials()
 {
     GltfBuild build;
     registerMaterials(build, *model, source.parent_path(), source);
@@ -613,9 +614,6 @@ void GltfImport::visitNodes(const std::function<void(const Node&)>& visitor, flo
             CHECK(std::isfinite(light.intensity) && light.intensity >= 0.0 &&
                       light.intensity <= std::numeric_limits<float>::max(),
                   "invalid glTF light intensity on node {}: {}", nodeIndex, source.string());
-            CHECK(std::isfinite(light.range) && light.range >= 0.0 &&
-                      light.range * importScale <= std::numeric_limits<float>::max(),
-                  "invalid glTF light range on node {}: {}", nodeIndex, source.string());
             CHECK(light.color.empty() || light.color.size() == 3,
                   "invalid glTF light color on node {}: {}", nodeIndex, source.string());
 
@@ -636,14 +634,13 @@ void GltfImport::visitNodes(const std::function<void(const Node&)>& visitor, flo
             }
 
             imported.light = Light{
-                .type = light.type == "directional" ? Light::Type::Directional :
-                    light.type == "point" ? Light::Type::Point : Light::Type::Spot,
+                .type = light.type == "directional" ? Light::Type::Directional : Light::Type::Point,
+                .localTransform = glm::mat4{1.0f},
                 .color = color,
                 .intensity = static_cast<float>(light.intensity),
-                .range = light.range > 0.0 ? static_cast<float>(light.range * importScale) :
-                    std::numeric_limits<float>::max(),
-                .cosInner = static_cast<float>(std::cos(light.spot.innerConeAngle)),
-                .cosOuter = static_cast<float>(std::cos(light.spot.outerConeAngle)),
+                .openingAngle = light.type == "spot" ? static_cast<float>(light.spot.outerConeAngle) : glm::pi<float>(),
+                .penumbraAngle = light.type == "spot" ?
+                    static_cast<float>(light.spot.outerConeAngle - light.spot.innerConeAngle) : 0.0f,
             };
         }
 

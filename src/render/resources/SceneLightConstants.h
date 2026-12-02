@@ -9,10 +9,7 @@
 #endif
 
 RENDERLAB_SCENE_LIGHT_CONSTANT kInvalidLightIndex       = 0xffffffffu;
-RENDERLAB_SCENE_LIGHT_CONSTANT kEmissiveTwoSided        = 1u << 0;
-RENDERLAB_SCENE_LIGHT_CONSTANT kEmissiveFlipUv           = 1u << 1;
 RENDERLAB_SCENE_LIGHT_CONSTANT kEmissiveTriangleStride  = 96;
-RENDERLAB_SCENE_LIGHT_CONSTANT kLightDispatchRowWidth   = 32768;
 
 #undef RENDERLAB_SCENE_LIGHT_CONSTANT
 #endif

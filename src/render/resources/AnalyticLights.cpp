@@ -1,11 +1,12 @@
 #include "render/resources/AnalyticLights.h"
 
-#include "asset/pbrt/PbrtSpectrum.h"
-#include "render/device/BufferCapacity.h"
+#include "render/RhiUtils.h"
 
-#include <array>
+#include <algorithm>
 #include <cmath>
-#include <concepts>
+#include <glm/geometric.hpp>
+#include <glm/matrix.hpp>
+#include <utility>
 
 namespace
 {
@@ -22,56 +23,74 @@ void AnalyticLights::init(rhi::IDevice& device)
 }
 
 bool AnalyticLights::update(
-    const std::vector<SceneAnalyticLight>& next, const AssetDataManager& assets,
+    const std::vector<AnalyticLight>& next,
     rhi::IDevice& device, rhi::ICommandEncoder& commands
 )
 {
     if (source == next)
         return false;
 
-    std::array<uint32_t, static_cast<size_t>(GpuLightType::Spot) + 1> shadowCounts{};
     lights.clear();
     for (const auto& light : next)
     {
-        const auto append = [&](LightData data)
+        if (!light.enabled)
+            continue;
+
+        LightData data;
+        switch (light.type)
         {
-            data.color = pbrtPreviewRgb(light.emission.spectrum, assets) * static_cast<float>(light.emission.scale);
-            data.shadowEnabled = light.castShadow ? 1u : 0u;
-            if (light.castShadow)
-                data.shadowIdx = shadowCounts[static_cast<size_t>(data.type())]++;
-            lights.push_back(data);
-        };
-        std::visit([&]<class T>(const T& model)
+            case AnalyticLightType::Point: data.type = LightType::Point; break;
+            case AnalyticLightType::Directional: data.type = LightType::Directional; break;
+            case AnalyticLightType::Rectangle: data.type = LightType::Rect; break;
+            default: std::unreachable();
+        }
+
+        CHECK(std::isfinite(light.openingAngle) && light.openingAngle >= 0.0f &&
+                  light.openingAngle <= glm::pi<float>(), "invalid opening angle for light '{}'", light.name);
+        CHECK(std::isfinite(light.penumbraAngle) && light.penumbraAngle >= 0.0f &&
+                  light.penumbraAngle <= light.openingAngle, "invalid penumbra angle for light '{}'", light.name);
+
+        data.posW = light.transform.position;
+        const auto direction = light.transform.rotation * glm::vec3{0, 0, -1};
+        data.dirW = glm::normalize(direction);
+        data.openingAngle = light.openingAngle;
+        data.cosOpeningAngle = std::cos(light.openingAngle);
+        data.penumbraAngle = light.penumbraAngle;
+
+        float intensity = light.intensity;
+        CHECK(std::isfinite(intensity) && intensity >= 0.0f, "invalid intensity for light '{}'", light.name);
+
+        if (light.type == AnalyticLightType::Rectangle)
         {
-            if constexpr (std::same_as<T, SceneAnalyticLight::Point>)
-                append({.positionRange = {model.position, model.range}, .lightType = GpuLightType::Point});
-            else if constexpr (std::same_as<T, SceneAnalyticLight::Directional>)
-                append({.direction = {model.direction, 0}, .lightType = GpuLightType::Directional});
-            else if constexpr (std::same_as<T, SceneAnalyticLight::Spot>)
-                append({
-                    .spotFalloffExponent = model.falloffExponent,
-                    .positionRange = {model.position, model.range},
-                    .direction = {model.direction, 0},
-                    .areaSizeCone = {0, 0, model.cosInner, model.cosOuter},
-                    .lightType = GpuLightType::Spot,
-                    .areaRightData = {model.right, 0},
-                });
-            else if constexpr (std::same_as<T, SceneAnalyticLight::Rectangle>)
-            {
-                CHECK(std::isfinite(model.size.x) && std::isfinite(model.size.y) && model.size.x > 0 && model.size.y > 0,
-                    "rectangular light requires finite positive dimensions");
-                append({
-                    .positionRange = {model.position, model.range},
-                    .direction = {model.direction, 0},
-                    .areaSizeCone = {model.size, 0, 0},
-                    .lightType = GpuLightType::RectArea,
-                    .areaRightData = {model.right, 0},
-                });
-            }
-        }, light.model);
+            const float area = light.areaSize.x * light.areaSize.y;
+            CHECK(std::isfinite(area) && light.areaSize.x > 0.0f && light.areaSize.y > 0.0f);
+
+            const glm::vec3 right = glm::normalize(light.transform.rotation * glm::vec3{1, 0, 0});
+            const glm::vec3 up = glm::cross(right, data.dirW);
+            data.surfaceArea = area;
+            data.transMat = glm::mat4{
+                glm::vec4{right * (0.5f * light.areaSize.x), 0.0f},
+                glm::vec4{up * (0.5f * light.areaSize.y), 0.0f},
+                glm::vec4{data.dirW, 0.0f},
+                glm::vec4{data.posW, 1.0f},
+            };
+            data.transMatIT = glm::transpose(glm::inverse(data.transMat));
+            intensity /= area;
+        }
+
+        data.intensity = light.color * intensity;
+
+        lights.push_back(data);
     }
 
     CHECK(lights.size() <= kMaxAnalyticLights, "scene has {} analytic lights; maximum is {}", lights.size(), kMaxAnalyticLights);
+
+    const auto infiniteBegin = std::partition(lights.begin(), lights.end(), [](const LightData& light)
+    {
+        return light.type != LightType::Directional;
+    });
+    localLightCount = static_cast<uint32_t>(infiniteBegin - lights.begin());
+
     if (!lights.empty())
     {
         const auto bytes = lights.size() * sizeof(LightData);

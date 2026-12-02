@@ -1,101 +1,104 @@
 #include "scene/SceneManager.h"
 
 #include "asset/AssetManager.h"
-#include "core/ConfigManager.h"
+#include "asset/AssetImporter.h"
 #include "core/Context.h"
 #include "core/Logger.h"
-#include "core/Serializer.h"
 
-#include <algorithm>
-#include <limits>
 #include <utility>
 
-void SceneManager::loadDefaultScene() { load(context().config->initialScene()); }
+void SceneManager::loadDefaultScene() { load(context().config.initialScene); }
 
-void SceneManager::load(const SceneAsset::ID& id) { load(context().assetManager->get<SceneAsset>(id)); }
+void SceneManager::load(const Scene::ID& id) { load(context().assetManager->get(id)); }
 
-void SceneManager::load(const SceneAsset& scene)
+void SceneManager::load(const Scene& scene)
 {
+    CHECK(!scene.environmentMap || !scene.environmentMap->empty());
+    CHECK(!scene.defaultLayer || !scene.defaultLayer->empty(), "empty default layer ID for scene '{}'", scene.id);
+    for (const auto& object : scene.objects)
+        CHECK(!object.meshId.empty(), "object '{}' requires a mesh", object.name);
 
+    activeScene = scene;
+    sceneSource.reset();
+    activeLayer = {};
+    baseObjectCount = scene.objects.size();
+    baseLightCount = scene.analyticLights.size();
 
-    // The cache owns a snapshot; the live scene owns its actors and components.
-    SceneAsset loaded;
-    Deserialize(Serialize(scene), loaded);
-    CHECK(!loaded.environmentMap || !loaded.environmentMap->empty());
-    for (const auto& actor : loaded.actors)
-    {
-        CHECK(actor);
-        actor->init();
+    const auto& selections = context().config.editor.sceneLayerSelections;
+    if (const auto selected = selections.find(activeScene.id.value); selected != selections.end())
+        applyLayer(selected->second);
+    else if (activeScene.defaultLayer)
+        applyLayer(*activeScene.defaultLayer);
 
-        CHECK(nextSelectionId != std::numeric_limits<uint32_t>::max(), "scene selection IDs exhausted");
-        actor->id = nextSelectionId++;
-    }
-
-    activeScene = std::move(loaded);
     ++generation;
 }
 
-void SceneManager::save()
+void SceneManager::loadSource(const std::filesystem::path& path)
 {
-
-
-    SceneAsset snapshot;
-    Deserialize(Serialize(scene()), snapshot);
-    context().assetManager->save<SceneAsset>(std::move(snapshot));
+    load(AssetImporter::loadScene({.source = path}));
+    sceneSource = std::filesystem::absolute(path).lexically_normal();
 }
 
-AActor& SceneManager::createActor(std::string_view typeName)
+void SceneManager::setLayer(SceneLayer::ID id)
 {
+    applyLayer(std::move(id));
 
-    const auto& types = TypeRegistry<AActor>::get().entries;
-    const auto  type  = types.find(std::string{typeName});
-    CHECK(type != types.end(), "unknown actor type: {}", typeName);
-
-    auto&    actors = scene().actors;
-    auto     actor  = type->second.create();
-    uint64_t index  = 1;
-    do
-    {
-        actor->name = std::string{typeName} + std::to_string(index++);
-    }
-    while (std::ranges::any_of(actors, [&](const auto& existing) { return existing->name == actor->name; }));
-
-    actor->init();
-    CHECK(nextSelectionId != std::numeric_limits<uint32_t>::max(), "scene selection IDs exhausted");
-    actor->id    = nextSelectionId++;
-    auto& result = *actor;
-    actors.push_back(std::move(actor));
-
-    return result;
+    auto& selections = context().config.editor.sceneLayerSelections;
+    if (activeLayer.empty())
+        selections.erase(activeScene.id.value);
+    else
+        selections.insert_or_assign(activeScene.id.value, activeLayer);
 }
 
-void SceneManager::deleteActor(uint32_t selectionId)
+void SceneManager::captureCamera()
 {
+    auto& assets = *context().assetManager;
 
-    auto&      actors = scene().actors;
-    const auto found =
-        std::ranges::find_if(actors, [=](const auto& actor) { return actor->selectionId() == selectionId; });
-    if (found == actors.end())
+    // Keep live layers out of the asset; make the newest capture its startup camera.
+    auto savedScene = sceneSource ? activeScene : assets.get(activeScene.id);
+    savedScene.camera = activeScene.camera;
+    savedScene.cameraCaptures.push_back(activeScene.camera);
+    assets.save(std::move(savedScene));
+
+    activeScene.cameraCaptures.push_back(activeScene.camera);
+}
+
+void SceneManager::loadCamera(std::size_t captureIndex)
+{
+    activeScene.camera = activeScene.cameraCaptures[captureIndex];
+}
+
+void SceneManager::applyLayer(SceneLayer::ID id)
+{
+    if (activeLayer == id)
         return;
 
-    actors.erase(found);
+    const auto* layer = id.empty() ? nullptr : &context().assetManager->get(id);
+    if (layer)
+    {
+        CHECK(layer->baseScene == activeScene.id, "scene layer '{}' targets '{}'", layer->id, layer->baseScene);
+        for (const auto& object : layer->objects)
+            CHECK(!object.meshId.empty(), "object '{}' in scene layer '{}' requires a mesh", object.name, id);
+    }
+
+    // The base scene occupies the prefix of each list.
+    activeScene.objects.resize(baseObjectCount);
+    activeScene.analyticLights.resize(baseLightCount);
+    if (layer)
+    {
+        activeScene.objects.insert(activeScene.objects.end(), layer->objects.begin(), layer->objects.end());
+        activeScene.analyticLights.insert(
+            activeScene.analyticLights.end(), layer->analyticLights.begin(), layer->analyticLights.end()
+        );
+    }
+    activeLayer = std::move(id);
 }
 
-void SceneManager::shutdown() noexcept { activeScene = {}; }
-
-void SceneManager::tick(float deltaTime)
+void SceneManager::shutdown() noexcept
 {
-    for (const auto& actor : scene().actors)
-        actor->tick(deltaTime);
-}
-
-AActor* SceneManager::findActor(uint32_t selectionId) const noexcept
-{
-    if (selectionId == 0)
-        return nullptr;
-    for (const auto& actor : scene().actors)
-        if (actor->selectionId() == selectionId)
-            return actor.get();
-
-    return nullptr;
+    activeScene = {};
+    sceneSource.reset();
+    activeLayer = {};
+    baseObjectCount = 0;
+    baseLightCount = 0;
 }

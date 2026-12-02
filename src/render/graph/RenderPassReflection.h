@@ -1,7 +1,6 @@
 #pragma once
 
 #include <slang-rhi.h>
-#include "core/Macros.h"
 
 #include <cstdint>
 #include <span>
@@ -10,7 +9,7 @@
 #include <variant>
 #include <vector>
 
-class RENDERLAB_CORE_API RenderPassReflection
+class RenderPassReflection
 {
 public:
     using ResourceDesc = std::variant<rhi::TextureDesc, rhi::BufferDesc>;
@@ -50,6 +49,27 @@ public:
     void addOutput(std::string name, ResourceDesc resource, bool optional = false);
     void addInputOutput(std::string name, ResourceDesc resource);
     void addInternal(std::string name, ResourceDesc resource);
+    void addTextureInput(
+        std::string       name,
+        rhi::Format       format     = rhi::Format::Undefined,
+        rhi::TextureUsage extraUsage = rhi::TextureUsage::None
+    );
+    void addColorOutput(
+        std::string       name,
+        rhi::Format       format     = rhi::Format::RGBA32Float,
+        rhi::TextureUsage extraUsage = rhi::TextureUsage::None
+    );
+    void addStorageTexture(
+        std::string       name,
+        rhi::Format       format     = rhi::Format::RGBA32Float,
+        rhi::TextureUsage extraUsage = rhi::TextureUsage::ShaderResource
+    );
+    void addBuffer(
+        std::string      name,
+        size_t           elementCount,
+        uint32_t         elementStride,
+        rhi::BufferUsage usage = rhi::BufferUsage::UnorderedAccess | rhi::BufferUsage::ShaderResource
+    );
     void applyGraphTextureProperties(rhi::Extent3D extent, rhi::Format format);
 
     [[nodiscard]] std::span<const Field> fields() const { return ports; }
@@ -59,5 +79,5 @@ private:
     std::vector<Field> ports;
 };
 
-RL_ENUM_CLASS_OPERATORS(RenderPassReflection::Visibility);
-RL_ENUM_CLASS_OPERATORS(RenderPassReflection::TextureMatch);
+SLANG_RHI_ENUM_CLASS_OPERATORS(RenderPassReflection::Visibility);
+SLANG_RHI_ENUM_CLASS_OPERATORS(RenderPassReflection::TextureMatch);

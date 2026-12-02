@@ -16,10 +16,11 @@ public:
     void visitNodes(const std::function<void(const Node&)>& visitor, float importScale = 1.0f) const override;
 
     [[nodiscard]] static bool supports(const std::filesystem::path& source);
+    [[nodiscard]] std::string materialName(uint32_t materialIndex) const override;
 
 private:
     [[nodiscard]] AssetImporter::PreparedMesh    readMesh(std::optional<uint32_t> meshIndex) const override;
-    [[nodiscard]] std::vector<MaterialAsset::ID> importMaterials() override;
+    [[nodiscard]] std::vector<StandardMaterial::ID> importMaterials() override;
 
     std::unique_ptr<Assimp::Importer> importer;
     const aiScene*                    scene = nullptr;

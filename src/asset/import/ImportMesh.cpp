@@ -1,9 +1,10 @@
 #include "asset/AssetImporter.h"
 
-#include "asset/AssetDataManager.h"
 #include "asset/AssetManager.h"
 #include "asset/import/AssimpImport.h"
 #include "asset/import/GltfImport.h"
+#include "asset/import/PbrtImport.h"
+#include "asset/import/PysceneImport.h"
 #include "asset/import/ImportId.h"
 #include "core/Context.h"
 
@@ -15,7 +16,7 @@
 
 namespace
 {
-bool isGltf(const std::filesystem::path& path)
+std::string modelExtension(const std::filesystem::path& path)
 {
     std::string extension = path.extension().string();
     std::ranges::transform(
@@ -23,7 +24,8 @@ bool isGltf(const std::filesystem::path& path)
         extension.begin(),
         [](unsigned char value) { return static_cast<char>(std::tolower(value)); }
     );
-    return extension == ".gltf" || extension == ".glb";
+
+    return extension;
 }
 }  // namespace
 
@@ -54,8 +56,13 @@ ModelImport::ModelImport(const std::filesystem::path& path) : source(std::filesy
 std::shared_ptr<ModelImport> ModelImport::open(const std::filesystem::path& source)
 {
     CHECK(!source.empty());
-    if (isGltf(source))
+    const auto extension = modelExtension(source);
+    if (extension == ".gltf" || extension == ".glb")
         return std::make_shared<GltfImport>(source);
+    if (extension == ".pbrt")
+        return std::make_shared<PbrtImport>(source);
+    if (extension == ".pyscene")
+        return std::make_shared<PysceneImport>(source);
 
     CHECK(AssimpImport::supports(source), "unsupported model source: {}", source.string());
     return std::make_shared<AssimpImport>(source);
@@ -106,33 +113,39 @@ MeshAsset::ID AssetImporter::saveMesh(PreparedMesh&& prepared, const ImportMeshS
     return importer->saveMesh(std::move(prepared), setting);
 }
 
+const std::vector<StandardMaterial::ID>& ModelImport::getMaterials()
+{
+    if (materialIds.empty())
+        materialIds = importMaterials();
+
+    return materialIds;
+}
+
 MeshAsset::ID ModelImport::saveMesh(AssetImporter::PreparedMesh&& prepared, const ImportMeshSetting& setting)
 {
 
     CHECK(std::isfinite(setting.importScale) && setting.importScale > 0.0f);
     const auto start  = std::chrono::steady_clock::now();
     const auto meshId = asset_import::nextId<MeshAsset>(setting.id.empty() ? source.stem().string() : setting.id.value);
-    if (materialIds.empty())
-        materialIds = importMaterials();
+    const auto& ids = getMaterials();
 
     for (auto& vertex : prepared.geometry.vertices)
         vertex.position *= setting.importScale;
 
     MeshAsset mesh;
     mesh.id          = meshId;
-    mesh.source      = Source::File;
     mesh.path        = asset_import::sourcePathForAsset(source);
     mesh.meshIndex   = prepared.meshIndex;
     mesh.importScale = setting.importScale;
     mesh.bounds      = calculateBounds(prepared.geometry);
-    mesh.geometry    = context().assetDataManager->writeGeometry(meshId, prepared.geometry);
+    mesh.geometry    = context().assetManager->writeGeometry(meshId, prepared.geometry);
     mesh.submeshes.reserve(prepared.submeshes.size());
     for (const auto& submesh : prepared.submeshes)
     {
         CHECK(submesh.materialIndex >= -1);
         const auto slot = static_cast<size_t>(submesh.materialIndex + 1);
-        CHECK(slot < materialIds.size());
-        mesh.submeshes.push_back({submesh.firstIndex, submesh.indexCount, materialIds[slot]});
+        CHECK(slot < ids.size());
+        mesh.submeshes.push_back({submesh.firstIndex, submesh.indexCount, ids[slot]});
     }
     const auto id = context().assetManager->save(std::move(mesh));
     LOG_INFO(

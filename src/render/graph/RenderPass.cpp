@@ -1,7 +1,8 @@
 #include "render/graph/RenderPass.h"
 
 #include "core/Logger.h"
-
+#include "render/GpuScene.h"
+#include "render/graph/RenderPassStandardFlags.h"
 #include <algorithm>
 #include <utility>
 
@@ -48,33 +49,37 @@ void RenderPass::CompileData::addInternalTexture(std::string name, const rhi::Te
     ports.emplace_back(std::move(name), slot);
 }
 
-std::shared_ptr<RenderPass> RenderPass::create(
-    std::string_view type, rhi::ComPtr<rhi::IDevice> device, const nlohmann::json& properties, PluginManager& plugins
-)
-{
-    if (!plugins.hasClass<RenderPass>(type))
-        plugins.loadPluginByName(type);
-
-    auto pass = plugins.createClass<RenderPass>(type, std::move(device), properties);
-    CHECK(pass, "cannot create render pass '{}'", type);
-    return pass;
-}
-
 RenderPassReflection RenderPass::reflect(const ResourceCache::DefaultProperties&)
 {
-    return RenderPassReflection(getPluginInfo().ports);
+    return RenderPassReflection(description.ports);
 }
 
-nlohmann::json RenderPass::getProperties() const
+bool RenderPass::consumeOptionsChanged(const RenderData& renderData, bool& optionsChanged) const
 {
-    const auto get = getPluginInfo().settings.get;
-    return get ? get(*this) : nlohmann::json::object();
+    if (!optionsChanged)
+        return false;
+
+    renderData.getDictionary()[kRenderPassRefreshFlags] |=
+        std::to_underlying(RenderPassRefreshFlags::RenderOptionsChanged);
+    optionsChanged = false;
+
+    return true;
 }
 
-void RenderPass::setProperties(const nlohmann::json& properties)
+bool RenderPass::prepareSceneOrClear(
+    RenderContext& context, const RenderData& renderData, std::initializer_list<const char*> clearOutputs
+) const
 {
-    if (const auto set = getPluginInfo().settings.set)
-        set(*this, properties);
-    else
-        CHECK(properties.empty(), "pass has no configurable properties");
+    if (!mpScene)
+    {
+        float clearColor[4]{};
+        for (const auto* name : clearOutputs)
+            context.commands->clearTextureFloat(renderData.getTexture(name), rhi::kEntireTexture, clearColor);
+
+        return false;
+    }
+
+    mpScene->prepareEmissiveLights(*context.commands);
+
+    return true;
 }

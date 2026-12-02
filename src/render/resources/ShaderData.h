@@ -1,93 +1,123 @@
 #pragma once
 
+#include <slang-rhi.h>
+#include "core/Vertex.h"
+
 #include <cstddef>
 #include <cstdint>
 
+#include <glm/gtc/constants.hpp>
 #include <glm/mat4x4.hpp>
-#include <glm/vec4.hpp>
-#include "render/resources/MaterialData.h"
+#include <glm/vec2.hpp>
+#include <glm/vec3.hpp>
 
-// Matches SceneUniforms in shaders/scene/scene_uniforms.slang.
-struct alignas(16) SceneUniforms
+// Matches GeometryType in render/impl/Scene/SceneTypes.slang.
+enum class GeometryType : uint32_t
 {
-    glm::mat4 viewProjection{1.0f};
-    glm::mat4 inverseViewProjection{1.0f};
-    glm::vec4 cameraPosition{0.0f, 0.0f, 0.0f, 1.0f};
-    glm::mat4 view{1.0f};
+    None         = 0,
+    TriangleMesh = 1,
 };
 
-// Matches the uniform fields of SceneData in shaders/scene/scene_data.slang.
-struct alignas(16) SceneGlobals
+// Matches GeometryInstanceFlags in render/impl/Scene/SceneTypes.slang.
+enum class GeometryInstanceFlags : uint32_t
 {
-    SceneUniforms camera;
-    uint32_t analyticLightCount = 0;
-    float prefilteredMaxLod = 0.0f;
-    uint32_t padding[2]{};
+    None                = 0x0,
+    TransformFlipped    = 0x4,
+    IsObjectFrontFaceCW = 0x8,
+    IsWorldFrontFaceCW  = 0x10,
+};
+SLANG_RHI_ENUM_CLASS_OPERATORS(GeometryInstanceFlags);
+
+// Matches GeometryInstanceData in render/impl/Scene/SceneTypes.slang (32 bytes).
+struct GeometryInstanceData
+{
+    static constexpr uint32_t kTypeBits   = 3;
+    static constexpr uint32_t kTypeOffset = 32 - kTypeBits;
+
+    uint32_t flags          = 0;
+    uint32_t globalMatrixID = 0;
+    uint32_t materialID     = 0;
+    uint32_t geometryID     = 0;
+    uint32_t vbOffset       = 0;
+    uint32_t ibOffset       = 0;
+    uint32_t instanceIndex  = 0;
+    uint32_t geometryIndex  = 0;
 };
 
-struct alignas(16) EnvironmentLightData
+// Matches CameraData in render/impl/Scene/Camera/CameraData.slang; column-major storage.
+struct alignas(16) CameraData
 {
-    glm::mat4 lightFromWorld{1};
-    glm::vec4 emission{};
-    TextureRef image;
-    uint32_t hasEqualArea = 0;
-    uint32_t hasCubemap = 0;
+    glm::mat4 viewMat{1.0f};
+    glm::mat4 viewProjMat{1.0f};
+    glm::mat4 prevViewProjMat{1.0f};
+
+    glm::vec3 posW{0.0f};
+    float     nearZ = 0.0f;
+    glm::vec3 cameraU{1.0f, 0.0f, 0.0f};
+    float     farZ = 0.0f;
+    glm::vec3 cameraV{0.0f, 1.0f, 0.0f};
+    float     padding2 = 0.0f;
+    glm::vec3 cameraW{0.0f, 0.0f, -1.0f};
+    float     padding3 = 0.0f;
+    glm::vec3 prevPosW{0.0f};
+    float     padding4 = 0.0f;
 };
 
-// GPU discriminator; values match shaders/scene/light_data.slang.
-enum class GpuLightType : uint32_t
+// GPU discriminator; values match LightType in render/impl/Scene/Lights/LightData.slang.
+enum class LightType : uint32_t
 {
     Point       = 0,
     Directional = 1,
-    RectArea    = 2,
-    Spot        = 3,
+    Rect        = 2,
 };
 
-// One std430 SSBO element, with a 96-byte array stride. CPU preparation removes disabled lights.
+// One std430 SSBO element (192 bytes), matching LightData in render/impl/Scene/Lights/LightData.slang.
 struct alignas(16) LightData
 {
+    glm::vec3 posW{0.0f};
+    LightType type = LightType::Point;
+    glm::vec3 dirW{0.0f, -1.0f, 0.0f};
+    float     openingAngle = glm::pi<float>();
+    glm::vec3 intensity{0.0f};  // Point radiant intensity, directional irradiance, or area-light radiance.
+    float     cosOpeningAngle = -1.0f;
+    float     penumbraAngle   = 0.0f;
+    float     surfaceArea     = 0.0f;
+    glm::vec2 pad0{0.0f};
+
+    glm::mat4 transMat{1.0f};
+    glm::mat4 transMatIT{1.0f};
+
     bool operator==(const LightData&) const = default;
-    // Photometric-scaled RGB: Point/Spot intensity, Directional irradiance, RectArea radiance.
-    glm::vec3    color{0.0f};
-    float        spotFalloffExponent = 2.0f;
-    glm::vec4    positionRange{0.0f, 0.0f, 0.0f, 1.0f};
-    glm::vec4    direction{0.0f, -1.0f, 0.0f, 0.0f};
-    glm::vec4    areaSizeCone{1.0f, 1.0f, 0.9396926f, 0.8660254f};
-    GpuLightType lightType     = GpuLightType::Point;
-    uint32_t     shadowEnabled = 0;
-    uint32_t     shadowIdx     = ~0u;
-    uint32_t     padding0      = 0;
-    glm::vec4    areaRightData{1.0f, 0.0f, 0.0f, 0.0f};
-
-    [[nodiscard]] glm::vec3 areaRight() const { return xyz(areaRightData); }
-
-    [[nodiscard]] glm::vec3 position() const { return xyz(positionRange); }
-
-    [[nodiscard]] float range() const { return positionRange.w; }
-
-    [[nodiscard]] GpuLightType type() const { return lightType; }
-
-    [[nodiscard]] bool castShadow() const { return shadowEnabled != 0; }
 };
 
-static_assert(sizeof(SceneUniforms) == 208);
-static_assert(offsetof(SceneUniforms, inverseViewProjection) == 64);
-static_assert(offsetof(SceneUniforms, cameraPosition) == 128);
-static_assert(offsetof(SceneUniforms, view) == 144);
-static_assert(sizeof(SceneGlobals) == 224);
-static_assert(offsetof(SceneGlobals, analyticLightCount) == 208);
-static_assert(offsetof(SceneGlobals, prefilteredMaxLod) == 212);
-static_assert(sizeof(EnvironmentLightData) == 96);
-static_assert(offsetof(EnvironmentLightData, image) == 80);
-static_assert(offsetof(EnvironmentLightData, hasEqualArea) == 88);
-static_assert(offsetof(EnvironmentLightData, hasCubemap) == 92);
-static_assert(sizeof(LightData) == 96);
-static_assert(offsetof(LightData, color) == 0);
-static_assert(offsetof(LightData, spotFalloffExponent) == 12);
-static_assert(offsetof(LightData, positionRange) == 16);
-static_assert(offsetof(LightData, direction) == 32);
-static_assert(offsetof(LightData, areaSizeCone) == 48);
-static_assert(offsetof(LightData, lightType) == 64);
-static_assert(offsetof(LightData, shadowEnabled) == 68);
-static_assert(offsetof(LightData, shadowIdx) == 72);
-static_assert(offsetof(LightData, areaRightData) == 80);
+static_assert(sizeof(Vertex) == 48);
+static_assert(offsetof(Vertex, position) == 0);
+static_assert(offsetof(Vertex, normal) == 12);
+static_assert(offsetof(Vertex, texcoord) == 24);
+static_assert(offsetof(Vertex, tangent) == 32);
+
+static_assert(sizeof(GeometryInstanceData) == 32);
+
+static_assert(sizeof(CameraData) == 272);
+static_assert(offsetof(CameraData, viewMat) == 0);
+static_assert(offsetof(CameraData, viewProjMat) == 64);
+static_assert(offsetof(CameraData, prevViewProjMat) == 128);
+static_assert(offsetof(CameraData, posW) == 192);
+static_assert(offsetof(CameraData, nearZ) == 204);
+static_assert(offsetof(CameraData, cameraU) == 208);
+static_assert(offsetof(CameraData, farZ) == 220);
+static_assert(offsetof(CameraData, cameraV) == 224);
+static_assert(offsetof(CameraData, cameraW) == 240);
+static_assert(offsetof(CameraData, prevPosW) == 256);
+
+static_assert(sizeof(LightData) == 192);
+static_assert(offsetof(LightData, posW) == 0);
+static_assert(offsetof(LightData, type) == 12);
+static_assert(offsetof(LightData, dirW) == 16);
+static_assert(offsetof(LightData, openingAngle) == 28);
+static_assert(offsetof(LightData, intensity) == 32);
+static_assert(offsetof(LightData, cosOpeningAngle) == 44);
+static_assert(offsetof(LightData, penumbraAngle) == 48);
+static_assert(offsetof(LightData, surfaceArea) == 52);
+static_assert(offsetof(LightData, transMat) == 64);
+static_assert(offsetof(LightData, transMatIT) == 128);

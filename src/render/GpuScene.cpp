@@ -2,280 +2,265 @@
 
 #include <slang-rhi/shader-cursor.h>
 #include "asset/AssetManager.h"
-#include "asset/BuiltinAssets.h"
-#include "asset/pbrt/PbrtSpectrum.h"
 #include "core/Vertex.h"
-#include "render/device/BufferCapacity.h"
-#include "render/device/RhiCheck.h"
+#include "render/RhiUtils.h"
 #include "render/resources/RenderResourceManager.h"
-#include "scene/system/SceneRenderData.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstddef>
+#include <glm/geometric.hpp>
 #include <glm/matrix.hpp>
 
-namespace
-{
-struct alignas(16) RayHitData
-{
-    uint64_t vertexAddress, indexAddress;
-    uint32_t firstIndex, materialIndex, reverseOrientation, padding;
-    glm::mat4 objectToWorld, worldToObject;
-};
-static_assert(offsetof(RayHitData, objectToWorld) == 32 && offsetof(RayHitData, worldToObject) == 96);
-static_assert(sizeof(RayHitData) == 160);
-}  // namespace
-
 void GpuScene::init(
-    rhi::IDevice&           targetDevice,
-    const AssetManager&     targetAssets,
-    const AssetDataManager& targetAssetData,
-    RenderResourceManager&  targetResources,
-    ShaderManager&          targetShaders
+    rhi::IDevice&          targetDevice,
+    const AssetManager&    targetAssets,
+    RenderResourceManager& targetResources,
+    ShaderManager&         targetShaders
 )
 {
     device    = &targetDevice;
     assets    = &targetAssets;
-    assetData = &targetAssetData;
     resources = &targetResources;
     shaders   = &targetShaders;
 
     materialTable.init(*device, *resources);
     analytic.init(*device);
-    lutSampler = resources->sampler(BuiltinAssets::Sampler::linearClamp);
+    emissive.init(*device);
 }
 
-SceneUpdateFlags GpuScene::update(const SceneRenderData& source, Extent2D extent, rhi::ICommandEncoder& commands)
+SceneUpdateFlags GpuScene::update(
+    const Scene& source, uint64_t sceneGeneration, glm::uvec2 extent, rhi::ICommandEncoder& commands
+)
 {
-    auto updates = generation != source.sceneGeneration ? SceneUpdateFlags::Scene : SceneUpdateFlags::None;
-    generation = source.sceneGeneration;
-
-    if (!brdfLutView)
+    auto updates = SceneUpdateFlags::None;
+    if (generation != sceneGeneration)
     {
-        rhiCheck(resources->texture(BuiltinAssets::Texture::kBrdfLut, commands)->getDefaultView(brdfLutView.writeRef()));
-        rhiCheck(resources->texture(BuiltinAssets::Texture::kSheenLut, commands)->getDefaultView(sheenLutView.writeRef()));
+        generation = sceneGeneration;
+        materialTable.reset();
+        draws.clear();
+        sceneBounds = {};
+        objectModels.clear();
+        previousObjects.clear();
+        meshSpans.clear();
+        materialAssetRevision.reset();
+        previousCamera.reset();
+        acceleration.invalidate();
+        emissive.invalidate();
+        geometryBuffersDirty = true;
+        instanceBuffersDirty = true;
+        updates = SceneUpdateFlags::Scene | SceneUpdateFlags::Geometry | SceneUpdateFlags::Materials;
     }
 
-    const auto meshRevision = assets->contentRevision<MeshAsset>();
-    const auto materialRevision = std::max({
-        assets->contentRevision<MaterialAsset>(),
-        assets->contentRevision<PbrtTextureAsset>(),
-        assets->contentRevision<TextureAsset>(),
-        assets->contentRevision<SamplerAsset>(),
-    });
-    const bool itemsChanged = previousItems != source.drawItems;
-    const bool materialsNeedUpdate = materialAssetRevision != materialRevision ||
-        (itemsChanged && !std::ranges::equal(previousItems, source.drawItems, [](const DrawItem& a, const DrawItem& b)
-        {
-            return a.materialId == b.materialId && a.materialOverride == b.materialOverride &&
-                (!a.materialOverride || (a.selectionId == b.selectionId && a.instanceIndex == b.instanceIndex &&
-                    a.submeshIndex == b.submeshIndex));
-        }));
+    updates |= updateObjects(source.objects, commands);
 
-    if (itemsChanged || meshAssetRevision != meshRevision)
-    {
-        if (updateDraws(source.drawItems, meshRevision, commands))
-            updates |= SceneUpdateFlags::Geometry;
-        meshAssetRevision = meshRevision;
-    }
-
-    if (materialsNeedUpdate)
-    {
-        if (updateMaterials(source.drawItems))
-            updates |= SceneUpdateFlags::Materials;
-        materialAssetRevision = materialRevision;
-    }
-    if (itemsChanged)
-        previousItems = source.drawItems;
-
-    if (analytic.update(source.analyticLights, *assetData, *device, commands))
+    if (analytic.update(source.analyticLights, *device, commands))
         updates |= SceneUpdateFlags::AnalyticLights;
+
     if (updateEnvironment(source, commands))
         updates |= SceneUpdateFlags::Environment;
+
     if (materialTable.upload(commands))
         updates |= SceneUpdateFlags::Materials;
 
-    return updates | updateGlobals(source, extent);
+    return updates | updateGlobals(source.camera, extent);
 }
 
-bool GpuScene::updateDraws(std::span<const DrawItem> items, uint64_t meshRevision, rhi::ICommandEncoder& commands)
+SceneUpdateFlags GpuScene::updateObjects(std::span<const Object> objects, rhi::ICommandEncoder& commands)
 {
-    const bool assetsChanged = meshAssetRevision != meshRevision;
-    bool geometryChanged = items.size() != draws.size();
-    bool orientationChanged = false;
-    rayHitsDirty |= geometryChanged;
-    if (geometryChanged)
-        emissive.invalidate();
+    hasPrevWorldMatrices = false;
 
-    draws.resize(items.size());
-    for (size_t index = 0; index < items.size(); ++index)
+    const auto meshRevision = assets->contentRevision<MeshAsset>();
+    const auto materialRevision = std::max({
+        assets->contentRevision<StandardMaterial>(),
+        assets->contentRevision<TextureAsset>(),
+        assets->contentRevision<SamplerAsset>(),
+    });
+
+    const bool objectMeshesChanged = !std::ranges::equal(objects, previousObjects, {}, &Object::meshId, &Object::meshId);
+    const bool objectInstancesChanged = objectMeshesChanged ||
+        !std::ranges::equal(objects, previousObjects, {}, &Object::transform, &Object::transform);
+    const bool meshLayoutChanged = meshAssetRevision != meshRevision || objectMeshesChanged;
+    const bool resolveMaterials = meshLayoutChanged || materialAssetRevision != materialRevision;
+
+    if (!objectInstancesChanged && !resolveMaterials)
+        return SceneUpdateFlags::None;
+
+    if (objectInstancesChanged && !meshLayoutChanged && !objectModels.empty())
     {
-        const auto& item = items[index];
-        const auto* previous = index < previousItems.size() ? &previousItems[index] : nullptr;
-        auto& draw = draws[index];
-        const bool meshChanged = !previous || previous->mesh != item.mesh || previous->submeshIndex != item.submeshIndex ||
-            (assetsChanged && assets->revision(item.mesh) > meshAssetRevision);
-        if (meshChanged)
-        {
-            const auto& asset = assets->get(item.mesh);
-            const auto& submesh = asset.submeshes[item.submeshIndex];
-            draw.mesh = &resources->loadMesh(item.mesh, commands);
-            draw.asset = &asset;
-            draw.firstIndex = submesh.firstIndex;
-            draw.indexCount = submesh.indexCount;
-        }
-
-        const bool placementChanged = meshChanged || previous->model != item.model;
-        if (placementChanged)
-        {
-            draw.model = item.model;
-            draw.bounds = draw.asset->bounds.transformed(item.model);
-        }
-
-        const bool wasMirrored = draw.mirroredPbrtSurface;
-        const bool reverse = item.pbrtSurface && item.pbrtSurface->reverseOrientation;
-        if (placementChanged || previous->pbrtSurface.has_value() != item.pbrtSurface.has_value())
-            draw.mirroredPbrtSurface = item.pbrtSurface && glm::determinant(glm::mat3{item.model}) < 0.0f;
-        const bool reverseChanged = draw.reverseOrientation != reverse;
-        const bool drawOrientationChanged = reverseChanged || wasMirrored != draw.mirroredPbrtSurface;
-        draw.reverseOrientation = reverse;
-        draw.selectionId = item.selectionId;
-
-        geometryChanged |= placementChanged;
-        orientationChanged |= drawOrientationChanged;
-        rayHitsDirty |= placementChanged || reverseChanged;
-        if (previous && (placementChanged || drawOrientationChanged) && materialTable.info(draw.materialIndex).emissive)
-            emissive.invalidate();
+        uploadSceneBuffer(commands, prevWorldMatrixBuffer, std::as_bytes(std::span{objectModels}));
+        hasPrevWorldMatrices = true;
     }
 
-    if (geometryChanged)
-    {
-        viewCulled = false;
-        acceleration.invalidate();
-    }
-    return geometryChanged || orientationChanged;
-}
-
-bool GpuScene::updateMaterials(std::span<const DrawItem> items)
-{
     const auto previousEmissionRevision = materialTable.emissionRevision();
-    const auto indices = materialTable.prepare(items, *assets, *assetData);
-    if (materialTable.emissionRevision() != previousEmissionRevision)
-        emissive.invalidate();
-    bool bindingsChanged = false;
-    for (size_t index = 0; index < draws.size(); ++index)
+    const auto previousDrawCount = draws.size();
+    objectModels.clear();
+    objectModels.reserve(objects.size());
+
+    size_t drawIndex = 0;
+    std::optional<Aabb> bounds;
+    bool meshSetChanged = meshLayoutChanged;
+    bool geometryChanged = false;
+    bool materialBindingsChanged = false;
+    bool opacityChanged = false;
+    for (const auto& object : objects)
     {
-        auto& draw = draws[index];
-        if (index < previousItems.size() && draw.materialIndex == indices[index])
+        const auto& asset = assets->get(object.meshId);
+        if (asset.submeshes.empty())
             continue;
 
-        if ((index < previousItems.size() && materialTable.info(draw.materialIndex).emissive) ||
-            materialTable.info(indices[index]).emissive)
-            emissive.invalidate();
-        draw.materialIndex = indices[index];
-        bindingsChanged = true;
-    }
-    rayHitsDirty |= bindingsChanged;
-    return bindingsChanged;
-}
-
-bool GpuScene::updateEnvironment(const SceneRenderData& source, rhi::ICommandEncoder& commands)
-{
-    const bool mapChanged = environmentMapId != source.environmentMap;
-    if (mapChanged)
-    {
-        environmentMapId = source.environmentMap;
-        environment = environmentMapId ? &resources->environmentMap(*environmentMapId, commands) : nullptr;
-    }
-    const uint32_t hasCubemap = environment != nullptr;
-    if (environmentLight == source.environmentLight && environmentData.hasCubemap == hasCubemap)
-        return mapChanged;
-
-    environmentLight = source.environmentLight;
-    environmentData = {.hasCubemap = hasCubemap};
-    if (environmentLight)
-    {
-        const auto& emission = environmentLight->emission;
-        const auto scale = static_cast<float>(emission.scale);
-        environmentData.hasEqualArea = 1;
-        environmentData.lightFromWorld = environmentLight->lightFromWorld;
-        if (emission.image)
+        const auto& mesh = resources->loadMesh(object.meshId, commands);
+        const auto model = object.transform.matrix();
+        const auto worldBounds = asset.bounds.transformed(model);
+        if (bounds)
         {
-            environmentData.image = materialTable.textureReference(emission.image->image);
-            environmentData.emission = {glm::vec3{scale}, 0.0f};
+            bounds->min = glm::min(bounds->min, worldBounds.min);
+            bounds->max = glm::max(bounds->max, worldBounds.max);
         }
         else
-            environmentData.emission = {pbrtPreviewRgb(emission.spectrum, *assetData) * scale, 0.0f};
+            bounds = worldBounds;
 
-        // Equal-area lights share the ray tracing layout's cubemap binding.
-        if (!environment && !blackEnvironmentView)
-            rhiCheck(resources->texture(BuiltinAssets::Texture::kBlackCube, commands)->getDefaultView(
-                blackEnvironmentView.writeRef()
-            ));
+        const uint32_t matrixID = static_cast<uint32_t>(objectModels.size());
+        objectModels.push_back(model);
+
+        for (const auto& submesh : asset.submeshes)
+        {
+            const bool added = drawIndex >= previousDrawCount;
+            auto& draw = added ? draws.emplace_back() : draws[drawIndex];
+            const auto materialIndex = resolveMaterials
+                ? materialTable.resolve(submesh.materialId, *assets)
+                : draw.materialIndex;
+            const bool isOpaque = materialTable.data(materialIndex).alphaMode == kAlphaModeOpaque;
+
+            const bool placementChanged = added || draw.mesh != &mesh || draw.firstIndex != submesh.firstIndex ||
+                draw.indexCount != submesh.indexCount || draw.model != model || draw.matrixID != matrixID;
+            const bool bindingChanged = added || draw.materialIndex != materialIndex;
+            if ((placementChanged || bindingChanged) &&
+                ((!added && materialTable.info(draw.materialIndex).emissive) || materialTable.info(materialIndex).emissive))
+                emissive.invalidate();
+
+            meshSetChanged |= added || draw.mesh != &mesh;
+            geometryChanged |= placementChanged;
+            materialBindingsChanged |= bindingChanged;
+            opacityChanged |= added || draw.isOpaque != isOpaque;
+            draw = {
+                .mesh          = &mesh,
+                .asset         = &asset,
+                .model         = model,
+                .matrixID      = matrixID,
+                .firstIndex    = submesh.firstIndex,
+                .indexCount    = submesh.indexCount,
+                .materialIndex = materialIndex,
+                .isOpaque      = isOpaque,
+            };
+            ++drawIndex;
+        }
     }
-    if (hasEnvironment())
-        uploadSceneBuffer(commands, environmentLightBuffer, std::as_bytes(std::span{&environmentData, 1}));
+
+    sceneBounds = bounds.value_or(Aabb{});
+
+    if (drawIndex < previousDrawCount)
+        draws.resize(drawIndex);
+    if (drawIndex != previousDrawCount || materialTable.emissionRevision() != previousEmissionRevision)
+        emissive.invalidate();
+
+    geometryChanged |= drawIndex != previousDrawCount;
+    const bool drawLayoutChanged = meshSetChanged || drawIndex != previousDrawCount;
+    geometryBuffersDirty |= drawLayoutChanged;
+    hasPrevWorldMatrices &= !drawLayoutChanged;
+    instanceBuffersDirty |= geometryChanged || materialBindingsChanged;
+
+    if (geometryChanged || opacityChanged)
+        acceleration.invalidate();
+
+    if (objectInstancesChanged)
+        previousObjects.assign(objects.begin(), objects.end());
+    meshAssetRevision = meshRevision;
+    materialAssetRevision = materialRevision;
+
+    auto updates = SceneUpdateFlags::None;
+    if (geometryChanged)
+        updates |= SceneUpdateFlags::Geometry;
+    if (materialBindingsChanged)
+        updates |= SceneUpdateFlags::Materials | SceneUpdateFlags::MaterialBindings;
+
+    return updates;
+}
+
+bool GpuScene::updateEnvironment(const Scene& source, rhi::ICommandEncoder& commands)
+{
+    if (environmentMapId == source.environmentMap)
+        return false;
+
+    environmentMapId = source.environmentMap;
+    environment = environmentMapId ? &resources->environmentMap(*environmentMapId, commands) : nullptr;
+
     return true;
 }
 
-SceneUpdateFlags GpuScene::updateGlobals(const SceneRenderData& source, Extent2D extent)
+SceneUpdateFlags GpuScene::updateGlobals(const Camera& camera, glm::uvec2 extent)
 {
-    const auto aspect = float(extent.width) / float(extent.height);
-    const bool cameraChanged = previousCamera != source.camera || cameraAspect != aspect;
+    const auto aspect = float(extent.x) / float(extent.y);
+    const bool resetHistory = !previousCamera || cameraExtent != extent;
+    const bool cameraChanged = previousCamera != camera || cameraExtent != extent;
+    const auto previousViewProjection = cameraData.viewProjMat;
+    const auto previousPosition = cameraData.posW;
     if (cameraChanged)
     {
-        const auto& camera = source.camera;
         const auto view = camera.viewMatrix();
         const auto viewProjection = camera.projectionMatrix(aspect) * view;
-        sceneGlobals.camera = {
-            .viewProjection        = viewProjection,
-            .inverseViewProjection = glm::inverse(viewProjection),
-            .cameraPosition        = glm::vec4{camera.position, 1.0f},
-            .view                  = view,
+        const float halfHeight = std::tan(glm::radians(camera.fieldOfView) * 0.5f);
+        cameraData = {
+            .viewMat     = view,
+            .viewProjMat = viewProjection,
+            .posW        = camera.position,
+            .nearZ       = camera.nearPlane,
+            .cameraU     = camera.right() * (halfHeight * aspect),
+            .farZ        = camera.farPlane,
+            .cameraV     = camera.up() * halfHeight,
+            .cameraW     = camera.forward(),
         };
         previousCamera = camera;
-        cameraAspect   = aspect;
-        viewCulled = false;
+        cameraExtent   = extent;
     }
 
-    sceneGlobals.analyticLightCount = static_cast<uint32_t>(analyticLights().size());
-    sceneGlobals.prefilteredMaxLod  = environment ? environment->prefilteredMaxLod : 0.0f;
+    // Advance every frame, including the first stationary frame after camera motion.
+    cameraData.prevViewProjMat = resetHistory ? cameraData.viewProjMat : previousViewProjection;
+    cameraData.prevPosW = resetHistory ? cameraData.posW : previousPosition;
+    lightCount = static_cast<uint32_t>(analytic.data().size());
+
     return cameraChanged ? SceneUpdateFlags::Camera : SceneUpdateFlags::None;
-}
-
-std::span<const uint32_t> GpuScene::visibleDraws()
-{
-    if (!viewCulled)
-    {
-        const Frustum frustum{cameraUniforms().viewProjection};
-        visibleDrawIndices.clear();
-        visibleDrawIndices.reserve(draws.size());
-        for (uint32_t index = 0; index < draws.size(); ++index)
-            if (frustum.intersects(draws[index].bounds))
-                visibleDrawIndices.push_back(index);
-        viewCulled = true;
-    }
-    return visibleDrawIndices;
 }
 
 rhi::IAccelerationStructure* GpuScene::prepareRayTracing(rhi::ICommandEncoder& commands)
 {
     auto* tlas = acceleration.getOrBuild(*device, commands, draws);
-    if (rayHitsDirty)
+    if (geometryBuffersDirty)
     {
-        uploadRayHits(commands);
-        rayHitsDirty = false;
+        uploadGeometryBuffers(commands);
+        geometryBuffersDirty = false;
+        instanceBuffersDirty = true;
     }
+    if (instanceBuffersDirty)
+    {
+        uploadInstanceData(commands);
+        instanceBuffersDirty = false;
+    }
+
     return tlas;
 }
 
 void GpuScene::prepareEmissiveLights(rhi::ICommandEncoder& commands)
 {
-    emissive.prepare(*device, commands, *shaders, draws, materialTable);
+    if (!emissive.isDirty())
+        return;
+
+    auto* tlas = prepareRayTracing(commands);
+    emissive.prepare(*device, commands, *shaders, *this, tlas, draws, materialTable);
 }
 
 void GpuScene::uploadSceneBuffer(
-    rhi::ICommandEncoder& commands,
+    rhi::ICommandEncoder&      commands,
     rhi::ComPtr<rhi::IBuffer>& buffer,
     std::span<const std::byte> bytes
 )
@@ -292,79 +277,172 @@ void GpuScene::uploadSceneBuffer(
     rhiCheck(commands.uploadBufferData(buffer, 0, bytes.size(), bytes.data()));
 }
 
-void GpuScene::uploadRayHits(rhi::ICommandEncoder& commands)
+void GpuScene::uploadGeometryBuffers(rhi::ICommandEncoder& commands)
 {
-    static_assert(
-        sizeof(Vertex) == 48 && offsetof(Vertex, normal) == 12 && offsetof(Vertex, texcoord) == 24 &&
-        offsetof(Vertex, tangent) == 32
-    );
-    std::vector<RayHitData> hits(std::max<size_t>(draws.size(), 1));
+    meshSpans.clear();
+    std::vector<const GpuMesh*> uniqueMeshes;
+    uint32_t totalVertices = 0;
+    uint32_t totalIndices = 0;
+
+    for (const auto& draw : draws)
+    {
+        const auto [it, inserted] = meshSpans.try_emplace(draw.mesh);
+        if (!inserted)
+            continue;
+
+        it->second = {
+            .geometryID   = static_cast<uint32_t>(uniqueMeshes.size()),
+            .vbOffset     = totalVertices,
+            .ibBaseOffset = totalIndices,
+        };
+        uniqueMeshes.push_back(draw.mesh);
+        totalVertices += draw.mesh->vertexCount();
+        totalIndices += draw.mesh->indexCount();
+    }
+
+    const auto usage = rhi::BufferUsage::ShaderResource | rhi::BufferUsage::CopyDestination;
+
+    rhi::BufferDesc vertexDesc;
+    vertexDesc.size  = uint64_t(std::max(totalVertices, 1u)) * sizeof(Vertex);
+    vertexDesc.usage = usage;
+    rhiCheck(device->createBuffer(vertexDesc, nullptr, vertexBuffer.writeRef()));
+
+    rhi::BufferDesc indexDesc;
+    indexDesc.size  = uint64_t(std::max(totalIndices, 1u)) * sizeof(uint32_t);
+    indexDesc.usage = usage;
+    rhiCheck(device->createBuffer(indexDesc, nullptr, indexBuffer.writeRef()));
+
+    if (uniqueMeshes.empty())
+        return;
+
+    for (const GpuMesh* mesh : uniqueMeshes)
+    {
+        const auto& span = meshSpans.at(mesh);
+        if (mesh->vertexCount() > 0)
+            commands.copyBuffer(
+                vertexBuffer,
+                uint64_t(span.vbOffset) * sizeof(Vertex),
+                mesh->vertices(),
+                0,
+                uint64_t(mesh->vertexCount()) * sizeof(Vertex)
+            );
+        if (mesh->indexCount() > 0)
+            commands.copyBuffer(
+                indexBuffer,
+                uint64_t(span.ibBaseOffset) * sizeof(uint32_t),
+                mesh->indices(),
+                0,
+                uint64_t(mesh->indexCount()) * sizeof(uint32_t)
+            );
+    }
+    commands.globalBarrier();
+}
+
+void GpuScene::uploadInstanceData(rhi::ICommandEncoder& commands)
+{
+    const size_t matrixCount = std::max<size_t>(objectModels.size(), 1);
+    std::vector<glm::mat4> worldMatrices(matrixCount, glm::mat4{1.0f});
+    std::vector<glm::mat4> inverseTransposeWorldMatrices(matrixCount, glm::mat4{1.0f});
+    for (size_t index = 0; index < objectModels.size(); ++index)
+    {
+        worldMatrices[index] = objectModels[index];
+        inverseTransposeWorldMatrices[index] = glm::transpose(glm::inverse(objectModels[index]));
+    }
+
+    std::vector<GeometryInstanceData> instances(std::max<size_t>(draws.size(), 1));
     for (uint32_t index = 0; index < draws.size(); ++index)
     {
         const auto& draw = draws[index];
-        const auto& mesh = *draw.mesh;
+        const auto& span = meshSpans.at(draw.mesh);
+        const bool flipped = glm::determinant(glm::mat3(draw.model)) < 0.0f;
 
-        hits[index] = {
-            .vertexAddress      = mesh.vertices()->getDeviceAddress(),
-            .indexAddress       = mesh.indices()->getDeviceAddress(),
-            .firstIndex         = draw.firstIndex,
-            .materialIndex      = draw.materialIndex,
-            .reverseOrientation = draw.reverseOrientation ? 1u : 0u,
-            .objectToWorld      = draw.model,
-            .worldToObject      = glm::inverse(draw.model),
+        uint32_t flags = static_cast<uint32_t>(GeometryType::TriangleMesh) << GeometryInstanceData::kTypeOffset;
+        if (flipped)
+            flags |= static_cast<uint32_t>(
+                GeometryInstanceFlags::TransformFlipped | GeometryInstanceFlags::IsWorldFrontFaceCW
+            );
+
+        instances[index] = {
+            .flags          = flags,
+            .globalMatrixID = draw.matrixID,
+            .materialID     = draw.materialIndex,
+            .geometryID     = span.geometryID,
+            .vbOffset       = span.vbOffset,
+            .ibOffset       = span.ibBaseOffset + draw.firstIndex,
+            .instanceIndex  = index,
+            .geometryIndex  = 0,
         };
     }
-    uploadSceneBuffer(commands, rayHitBuffer, std::as_bytes(std::span{hits}));
+
+    uploadSceneBuffer(commands, worldMatrixBuffer, std::as_bytes(std::span{worldMatrices}));
+    uploadSceneBuffer(
+        commands, inverseTransposeWorldMatrixBuffer, std::as_bytes(std::span{inverseTransposeWorldMatrices})
+    );
+    uploadSceneBuffer(commands, geometryInstanceBuffer, std::as_bytes(std::span{instances}));
 }
 
-void GpuScene::bindShaderData(rhi::IShaderObject& object) const
+uint32_t GpuScene::localAnalyticLightCount() const
 {
-    const auto scene = rhi::ShaderCursor(&object)["scene"].getDereferenced();
-    rhiCheck(scene.setData(sceneGlobals));
-    rhiCheck(scene["analyticLights"].setBinding(analytic.buffer()));
+    return analytic.getLocalLightCount();
 }
 
-void GpuScene::bindRayTracingGeometryData(rhi::IShaderObject& object, rhi::IAccelerationStructure* tlas) const
+void GpuScene::bindSceneData(rhi::IShaderObject& object, rhi::IAccelerationStructure* tlas) const
 {
-    bindShaderData(object);
-    materialTable.bind(object);
-    const auto scene = rhi::ShaderCursor(&object)["scene"].getDereferenced();
+    const auto scene = rhi::ShaderCursor(&object)["gScene"].getDereferenced();
+    const auto& prevWorldMatrices = hasPrevWorldMatrices ? prevWorldMatrixBuffer : worldMatrixBuffer;
+
     rhiCheck(scene["rtAccel"].setBinding(tlas));
-    rhiCheck(scene["objects"].setBinding(rayHitBuffer));
-}
+    rhiCheck(scene["worldMatrices"].setBinding(worldMatrixBuffer));
+    rhiCheck(scene["prevWorldMatrices"].setBinding(prevWorldMatrices));
+    rhiCheck(scene["inverseTransposeWorldMatrices"].setBinding(inverseTransposeWorldMatrixBuffer));
+    rhiCheck(scene["geometryInstances"].setBinding(geometryInstanceBuffer));
+    rhiCheck(scene["vertices"].setBinding(vertexBuffer));
+    rhiCheck(scene["indexData"].setBinding(indexBuffer));
+    materialTable.bind(object, scene["materials"]);
+    rhiCheck(scene["lightCount"].setData(lightCount));
+    rhiCheck(scene["lights"].setBinding(analytic.buffer()));
+    emissive.bind(scene["lightCollection"]);
+    rhiCheck(scene["camera"]["data"].setData(cameraData));
 
-void GpuScene::bindRayTracingShaderData(rhi::IShaderObject& object, rhi::IAccelerationStructure* tlas) const
-{
-    bindRayTracingGeometryData(object, tlas);
-    const rhi::ShaderCursor root(&object);
-    emissive.bind(root["emissiveLights"]);
-    if (const auto field = root["environmentLight"]; field.isValid())
+    const auto envMap = scene["envMap"];
+    if (envMap["envMap"].isValid())
     {
-        rhiCheck(field.setBinding(environmentLightBuffer));
-        if (environment)
-            environment->bindRadiance(root);
-        else
-        {
-            rhiCheck(root["radianceMap"].setBinding(blackEnvironmentView));
-            rhiCheck(root["radianceSampler"].setBinding(lutSampler));
-        }
+        CHECK(environment);
+        environment->bind(envMap);
     }
 }
 
 void GpuScene::raytrace(
-    rhi::ICommandEncoder& commands,
+    rhi::ICommandEncoder&     commands,
     rhi::IRayTracingPipeline& pipeline,
-    rhi::IShaderTable& shaderTable,
-    rhi::IShaderObject& shaderObject,
-    rhi::Extent3D extent
+    rhi::IShaderTable&        shaderTable,
+    rhi::IShaderObject&       shaderObject,
+    rhi::Extent3D             extent
 )
 {
     auto* tlas = prepareRayTracing(commands);
-    bindRayTracingShaderData(shaderObject, tlas);
+    bindSceneData(shaderObject, tlas);
 
     auto* pass = commands.beginRayTracingPass();
     CHECK(pass);
     pass->bindPipeline(&pipeline, &shaderTable, &shaderObject);
     pass->dispatchRays(0, extent.width, extent.height, extent.depth);
     pass->end();
+}
+
+GpuScene::BoundingSphere GpuScene::getBoundingSphere() const
+{
+    return {
+        .center = (sceneBounds.min + sceneBounds.max) * 0.5f,
+        .radius = glm::length(sceneBounds.max - sceneBounds.min) * 0.5f,
+    };
+}
+
+ShaderDefines GpuScene::getLightingDefines() const
+{
+    return {
+        {"USE_ANALYTIC_LIGHTS", useAnalyticLights() ? "1" : "0"},
+        {"USE_EMISSIVE_LIGHTS", useEmissiveLights() ? "1" : "0"},
+        {"HAS_ENV", hasEnvironment() ? "1" : "0"},
+    };
 }

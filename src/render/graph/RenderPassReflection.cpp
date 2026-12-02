@@ -42,6 +42,64 @@ void RenderPassReflection::addInternal(std::string name, ResourceDesc resource)
     ports.push_back({std::move(name), std::move(resource), Visibility::Internal});
 }
 
+void RenderPassReflection::addTextureInput(std::string name, rhi::Format format, rhi::TextureUsage extraUsage)
+{
+    ports.push_back({
+        .name = std::move(name),
+        .resource =
+            rhi::TextureDesc{
+                .size   = {0, 0, 1},
+                .format = format,
+                .usage  = rhi::TextureUsage::ShaderResource | extraUsage,
+            },
+        .visibility = Visibility::Input,
+    });
+}
+
+void RenderPassReflection::addColorOutput(std::string name, rhi::Format format, rhi::TextureUsage extraUsage)
+{
+    ports.push_back({
+        .name = std::move(name),
+        .resource =
+            rhi::TextureDesc{
+                .format = format,
+                .usage  = rhi::TextureUsage::UnorderedAccess | extraUsage,
+            },
+        .visibility   = Visibility::Output,
+        .textureMatch = TextureMatch::Extent,
+    });
+}
+
+void RenderPassReflection::addStorageTexture(std::string name, rhi::Format format, rhi::TextureUsage extraUsage)
+{
+    ports.push_back({
+        .name = std::move(name),
+        .resource =
+            rhi::TextureDesc{
+                .format = format,
+                .usage  = rhi::TextureUsage::UnorderedAccess | extraUsage,
+            },
+        .visibility   = Visibility::Internal,
+        .textureMatch = TextureMatch::Extent,
+    });
+}
+
+void RenderPassReflection::addBuffer(
+    std::string name, size_t elementCount, uint32_t elementStride, rhi::BufferUsage usage
+)
+{
+    ports.push_back({
+        .name = std::move(name),
+        .resource =
+            rhi::BufferDesc{
+                .size        = elementCount * elementStride,
+                .elementSize = elementStride,
+                .usage       = usage,
+            },
+        .visibility = Visibility::Internal,
+    });
+}
+
 const RenderPassReflection::Field* RenderPassReflection::getField(std::string_view name) const
 {
     const auto found = std::ranges::find(ports, name, &Field::name);

@@ -1,7 +1,7 @@
 #pragma once
 
 #include "asset/AssetImporter.h"
-#include "asset/MaterialAsset.h"
+#include "asset/StandardMaterial.h"
 
 #include <functional>
 #include <glm/mat4x4.hpp>
@@ -18,6 +18,8 @@ public:
         float     fieldOfView;
         float     nearPlane;
         float     farPlane;  // Zero denotes an infinite source projection.
+        float     lensRadius    = 0.0f;
+        float     focalDistance = 1e6f;
     };
 
     struct Light
@@ -26,15 +28,14 @@ public:
         {
             Directional,
             Point,
-            Spot,
         };
 
         Type      type;
+        glm::mat4 localTransform;
         glm::vec3 color;
         float     intensity;
-        float     range;
-        float     cosInner;
-        float     cosOuter;
+        float     openingAngle;
+        float     penumbraAngle;
     };
 
     struct Node
@@ -48,8 +49,11 @@ public:
     };
 
     virtual ~ModelImport() = default;
-    [[nodiscard]] static std::shared_ptr<ModelImport> open(const std::filesystem::path& source);
-    [[nodiscard]] const std::filesystem::path&        sourcePath() const { return source; }
+    [[nodiscard]] static std::shared_ptr<ModelImport>           open(const std::filesystem::path& source);
+    [[nodiscard]] const std::filesystem::path&                  sourcePath() const { return source; }
+    [[nodiscard]] const std::vector<StandardMaterial::ID>&      getMaterials();
+    [[nodiscard]] virtual std::string                           materialName(uint32_t materialIndex) const = 0;
+    [[nodiscard]] const std::optional<EnvironmentMapAsset::ID>& environmentMapId() const { return environmentMap; }
 
     [[nodiscard]] AssetImporter::PreparedMesh prepareMesh(std::optional<uint32_t> meshIndex = std::nullopt);
     MeshAsset::ID saveMesh(AssetImporter::PreparedMesh&& prepared, const ImportMeshSetting& setting);
@@ -59,12 +63,13 @@ protected:
     explicit ModelImport(const std::filesystem::path& path);
     [[nodiscard]] virtual AssetImporter::PreparedMesh readMesh(std::optional<uint32_t> meshIndex) const = 0;
     // Slot zero is the default material; source material i is stored at i + 1.
-    [[nodiscard]] virtual std::vector<MaterialAsset::ID> importMaterials() = 0;
+    [[nodiscard]] virtual std::vector<StandardMaterial::ID> importMaterials() = 0;
 
-    std::filesystem::path source;
+    std::filesystem::path                  source;
+    std::optional<EnvironmentMapAsset::ID> environmentMap;
 
 private:
-    std::vector<MaterialAsset::ID> materialIds;
+    std::vector<StandardMaterial::ID> materialIds;
 };
 
 namespace asset_import
