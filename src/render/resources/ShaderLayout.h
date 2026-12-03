@@ -1,7 +1,10 @@
 #pragma once
+
 #include <slang-rhi.h>
+
+#include <cstddef>
 #include <string_view>
-#include "core/Logger.h"
+
 class ShaderLayout
 {
 public:

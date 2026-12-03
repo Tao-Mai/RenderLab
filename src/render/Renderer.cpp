@@ -1,17 +1,17 @@
 #include "render/Renderer.h"
-#include "render/RenderContext.h"
 
-#include <slang-rhi/shader-cursor.h>
+#include "algorithms/AlgorithmRegistry.h"
 #include "asset/AssetManager.h"
 #include "asset/BuiltinAssets.h"
 #include "core/Context.h"
 #include "core/Logger.h"
 #include "core/Window.h"
+#include "render/RenderContext.h"
 #include "render/RhiUtils.h"
 #include "render/graph/RenderPassStandardFlags.h"
-#include "algorithms/AlgorithmRegistry.h"
-#include <GLFW/glfw3.h>
+#include "render/resources/ShaderBinder.h"
 
+#include <GLFW/glfw3.h>
 #define GLFW_EXPOSE_NATIVE_WIN32
 #include <GLFW/glfw3native.h>
 #include <slang-rhi.h>
@@ -20,7 +20,6 @@
 #include <array>
 #include <cmath>
 #include <glm/vec2.hpp>
-#include <limits>
 #include <utility>
 
 namespace
@@ -41,7 +40,6 @@ rhi::Viewport clampViewport(rhi::Viewport viewport, const rhi::SurfaceConfig& su
 
     return viewport;
 }
-
 }  // namespace
 
 Renderer::Renderer()  = default;
@@ -56,6 +54,7 @@ void Renderer::init()
     desc.slang.defaultMatrixLayoutMode = SLANG_MATRIX_LAYOUT_COLUMN_MAJOR;
     desc.persistentShaderCache         = ShaderManager::persistentCache();
     desc.enableValidation              = true;
+
     rhiCheck(rhi::getRHI()->createDevice(desc, device.writeRef()));
     rhiCheck(device->getQueue(rhi::QueueType::Graphics, queue.writeRef()));
     rhiCheck(device->createFence({}, frameFence.writeRef()));
@@ -79,60 +78,66 @@ void Renderer::waitForFrame(uint64_t value)
 
 void Renderer::shutdown() noexcept
 {
-
     waitIdle();
 
-    mpRenderGraph = {};
-    blitPipeline  = nullptr;
-    gpuScene      = {};
+    renderGraph.reset();
+    blitPipeline.setNull();
+    gpuScene.shutdown();
     resources.shutdown();
     surface.setNull();
     shaders.shutdown();
     frameFence.setNull();
     queue.setNull();
     device.setNull();
-    lastSubmittedFrame    = 0;
-    activeFramesInFlight  = kMaxFramesInFlight;
-    appliedGraphType = RenderGraphType::Minimal;
+
+    lastSubmittedFrame   = 0;
+    activeFramesInFlight = kMaxFramesInFlight;
+    appliedGraphType     = RenderGraphType::Minimal;
     appliedGraphSettings = {};
-    appliedPasses = {};
+    appliedPasses        = {};
 }
 
 void Renderer::initBlit()
 {
     rhi::ColorTargetDesc color;
     color.format = surface->getConfig()->format;
+
     rhi::RenderPipelineDesc desc;
-    desc.program                       = shaders.getProgram("postprocess/blit.slang", {"vertMain", "fragMain"});
-    desc.targets                       = &color;
-    desc.targetCount                   = 1;
-    desc.depthStencil.depthTestEnable  = false;
+    desc.program                      = shaders.getProgram("postprocess/blit.slang", {"vertMain", "fragMain"});
+    desc.targets                      = &color;
+    desc.targetCount                  = 1;
+    desc.depthStencil.depthTestEnable = false;
     desc.depthStencil.depthWriteEnable = false;
-    desc.rasterizer.scissorEnable      = true;
+    desc.rasterizer.scissorEnable     = true;
     rhiCheck(device->createRenderPipeline(desc, blitPipeline.writeRef()));
 }
 
 void Renderer::recordPresentation(
-    rhi::ICommandEncoder& commands, rhi::ITexture& backBuffer, const rhi::Viewport& viewport,
-    const std::function<void(rhi::IRenderPassEncoder&, uint32_t)>& recordUi, uint32_t frameIndex
+    rhi::ICommandEncoder&                                          commands,
+    rhi::ITexture&                                                 backBuffer,
+    const rhi::Viewport&                                           viewport,
+    const std::function<void(rhi::IRenderPassEncoder&, uint32_t)>& recordUi,
+    uint32_t                                                       frameIndex
 )
 {
-    const auto source = mpRenderGraph->getOutputTexture(0);
+    const auto source = renderGraph->getOutputTexture(0);
     const auto target = backBuffer.getDefaultView();
     CHECK(target);
+
     rhi::RenderPassColorAttachment color;
     color.view          = target;
     color.loadOp        = rhi::LoadOp::Clear;
     color.clearValue[3] = 1.0f;
-    auto* pass          = commands.beginRenderPass({&color, 1});
+
+    auto* pass = commands.beginRenderPass({&color, 1});
     CHECK(pass);
 
     auto* object = pass->bindPipeline(blitPipeline);
     CHECK(object);
 
-    const rhi::ShaderCursor root(object);
-    rhiCheck(root["sourceImage"].setBinding(source));
-    rhiCheck(root["pointSampler"].setBinding(resources.sampler(BuiltinAssets::Sampler::nearestClamp)));
+    const ShaderBinder root(object);
+    root["sourceImage"]  = source.get();
+    root["pointSampler"] = resources.sampler(BuiltinAssets::Sampler::nearestClamp);
     pass->setRenderState(viewportState(viewport));
     pass->draw({3});
 
@@ -143,29 +148,30 @@ void Renderer::recordPresentation(
 
 std::shared_ptr<RenderGraph> Renderer::applyConfiguration()
 {
-    const auto& settings = context().config.renderer;
-    const auto& configuration = settings.graphs.get(settings.graph);
-    const bool graphChanged = settings.graph != appliedGraphType;
-    bool graphRebuilt = false;
+    const auto&                  settings      = context().config.renderer;
+    const auto&                  configuration = settings.graphs.get(settings.graph);
+    const bool                   graphChanged  = settings.graph != appliedGraphType;
+    bool                         graphRebuilt  = false;
     std::shared_ptr<RenderGraph> previousGraph;
-    if (!mpRenderGraph || graphChanged || configuration.parameters != appliedGraphSettings)
+
+    if (!renderGraph || graphChanged || configuration.parameters != appliedGraphSettings)
     {
         auto candidate = buildAlgorithmGraph(settings.graph, device, configuration.parameters);
-        if (!mpRenderGraph || graphChanged || configuration.parameters.accumulate != appliedGraphSettings.accumulate ||
-            !mpRenderGraph->hasSameTopology(*candidate))
+        if (!renderGraph || graphChanged || configuration.parameters.accumulate != appliedGraphSettings.accumulate ||
+            !renderGraph->hasSameTopology(*candidate))
         {
             candidate->setScene(&gpuScene);
             // Keep the old graph alive until compileGraph() waits for the queue.
-            previousGraph = std::exchange(mpRenderGraph, std::move(candidate));
-            graphRebuilt = true;
+            previousGraph = std::exchange(renderGraph, std::move(candidate));
+            graphRebuilt  = true;
         }
-        appliedGraphType = settings.graph;
+        appliedGraphType     = settings.graph;
         appliedGraphSettings = configuration.parameters;
     }
 
     if (graphRebuilt || configuration.passes != appliedPasses)
     {
-        mpRenderGraph->applyPassSettings(configuration.passes);
+        renderGraph->applyPassSettings(configuration.passes);
         appliedPasses = configuration.passes;
     }
 
@@ -174,21 +180,22 @@ std::shared_ptr<RenderGraph> Renderer::applyConfiguration()
 
 void Renderer::compileGraph()
 {
-    if (!mpRenderGraph->needsCompilation())
+    if (!renderGraph->needsCompilation())
         return;
+
     waitIdle();
 
     RenderContext compileContext{.shaderManager = &shaders, .resources = &resources};
-    mpRenderGraph->compile(&compileContext);
-    activeFramesInFlight = mpRenderGraph->getMaxFramesInFlight();
+    renderGraph->compile(&compileContext);
+    activeFramesInFlight = renderGraph->getMaxFramesInFlight();
 
-    const auto color = mpRenderGraph->getOutputTexture(0);
+    const auto color = renderGraph->getOutputTexture(0);
     CHECK(
         color && color->getDesc().type == rhi::TextureType::Texture2D &&
             rhi::is_set(color->getDesc().usage, rhi::TextureUsage::ShaderResource),
         "first output '{}' of graph '{}' must be a shader-readable color texture",
-        mpRenderGraph->getOutputName(0),
-        mpRenderGraph->getName()
+        renderGraph->getOutputName(0),
+        renderGraph->getName()
     );
 }
 
@@ -196,8 +203,7 @@ void Renderer::initSurface()
 {
     const auto& window = *context().window;
     rhiCheck(device->createSurface(
-        rhi::WindowHandle::fromHwnd(glfwGetWin32Window(window.nativeHandle())),
-        surface.writeRef()
+        rhi::WindowHandle::fromHwnd(glfwGetWin32Window(window.nativeHandle())), surface.writeRef()
     ));
 
     const auto [width, height] = window.framebufferSize();
@@ -211,6 +217,7 @@ void Renderer::initSurface()
     if (!blitPipeline || blitPipeline->getDesc().targets[0].format != config.format)
         initBlit();
 }
+
 void Renderer::resizeSurface()
 {
     waitIdle();
@@ -219,8 +226,11 @@ void Renderer::resizeSurface()
 }
 
 RenderFrameResult Renderer::render(
-    const Scene& scene, uint64_t sceneGeneration, const rhi::Viewport& displayViewport,
-    const std::function<void(rhi::IRenderPassEncoder&, uint32_t)>& recordUi, float deltaSeconds
+    const Scene&                                                    scene,
+    uint64_t                                                        sceneGeneration,
+    const rhi::Viewport&                                            displayViewport,
+    const std::function<void(rhi::IRenderPassEncoder&, uint32_t)>& recordUi,
+    float                                                           deltaSeconds
 )
 {
     const auto&      surfaceConfig = *surface->getConfig();
@@ -232,8 +242,8 @@ RenderFrameResult Renderer::render(
         waitIdle();
 
         // Shader objects in the graph also retain scene textures and buffers.
-        mpRenderGraph.reset();
-        gpuScene = {};
+        renderGraph.reset();
+        gpuScene.shutdown();
         resources.clear();
 
         // Drain RHI deferred deletions before allocating the next scene.
@@ -243,7 +253,7 @@ RenderFrameResult Renderer::render(
 
     {
         const auto previousGraph = applyConfiguration();
-        mpRenderGraph->onResize(renderExtent, surfaceConfig.format);
+        renderGraph->onResize(renderExtent, surfaceConfig.format);
         compileGraph();
     }
 
@@ -263,10 +273,10 @@ RenderFrameResult Renderer::render(
         .frameIndex    = static_cast<uint32_t>(lastSubmittedFrame % activeFramesInFlight),
         .deltaSeconds  = deltaSeconds,
     };
-    
-    mpRenderGraph->onSceneUpdates(&frame, updates);
-    
-    if (mpRenderGraph->needsCompilation())
+
+    renderGraph->onSceneUpdates(&frame, updates);
+
+    if (renderGraph->needsCompilation())
     {
         compileGraph();
         frame.frameIndex = static_cast<uint32_t>(lastSubmittedFrame % activeFramesInFlight);
@@ -279,8 +289,8 @@ RenderFrameResult Renderer::render(
     if (imageAcquired)
     {
         CHECK(backBuffer);
-        mpRenderGraph->getPassesDictionary()[kRenderPassRefreshFlags] = std::to_underlying(RenderPassRefreshFlags::None);
-        mpRenderGraph->execute(&frame);
+        renderGraph->getPassesDictionary()[kRenderPassRefreshFlags] = std::to_underlying(RenderPassRefreshFlags::None);
+        renderGraph->execute(&frame);
         recordPresentation(*commands, *backBuffer, viewport, recordUi, frame.frameIndex);
     }
     else
@@ -297,13 +307,13 @@ RenderFrameResult Renderer::render(
     auto* buffer = commandBuffer.get();
     auto* fence  = frameFence.get();
 
-    rhiCheck(queue->submit(
-        {.commandBuffers    = &buffer,
-         .commandBufferCount = 1,
-         .signalFences       = &fence,
-         .signalFenceValues  = &submissionValue,
-         .signalFenceCount   = 1}
-    ));
+    rhiCheck(queue->submit({
+        .commandBuffers     = &buffer,
+        .commandBufferCount = 1,
+        .signalFences       = &fence,
+        .signalFenceValues  = &submissionValue,
+        .signalFenceCount   = 1,
+    }));
     lastSubmittedFrame = submissionValue;
 
     if (imageAcquired)

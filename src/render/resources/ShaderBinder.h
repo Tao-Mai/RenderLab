@@ -17,14 +17,19 @@ public:
     public:
         explicit Field(rhi::ShaderCursor cursor) : target(cursor) {}
 
-        [[nodiscard]] Field operator[](std::string_view name) const { return Field(child(name)); }
+        [[nodiscard]] Field operator[](std::string_view name) const { return Field(child(name, true)); }
+        [[nodiscard]] Field find(std::string_view name) const { return Field(child(name, false)); }
+        [[nodiscard]] Field operator[](uint32_t index) const { return Field(dereferenceIfBlock(target)[index]); }
 
         [[nodiscard]] rhi::ShaderCursor cursor() const { return target; }
+        [[nodiscard]] bool              isValid() const { return target.isValid(); }
 
         void operator=(rhi::ITexture* texture) const { rhiCheck(target.setBinding(texture)); }
+        void operator=(rhi::ITextureView* view) const { rhiCheck(target.setBinding(view)); }
         void operator=(rhi::IBuffer* buffer) const { rhiCheck(target.setBinding(buffer)); }
         void operator=(rhi::ISampler* sampler) const { rhiCheck(target.setBinding(sampler)); }
         void operator=(rhi::IAccelerationStructure* accel) const { rhiCheck(target.setBinding(accel)); }
+        void operator=(rhi::IShaderObject* object) const { rhiCheck(target.setObject(object)); }
 
         template <class T>
             requires(!std::is_pointer_v<std::decay_t<T>>)
@@ -48,11 +53,13 @@ public:
             return cursor;
         }
 
-        [[nodiscard]] rhi::ShaderCursor child(std::string_view name) const
+        [[nodiscard]] rhi::ShaderCursor child(std::string_view name, bool required) const
         {
             const auto        parent = dereferenceIfBlock(target);
             rhi::ShaderCursor out;
-            rhiCheck(parent.getField(name.data(), name.data() + name.size(), out));
+            const auto        result = parent.getField(name.data(), name.data() + name.size(), out);
+            if (required)
+                rhiCheck(result);
 
             return out;
         }

@@ -4,6 +4,8 @@
 #include "render/graph/ResourceCache.h"
 
 #include <memory>
+#include <string>
+#include <string_view>
 #include <unordered_set>
 #include <vector>
 
@@ -13,14 +15,8 @@ class RenderGraphExe;
 class RenderGraphCompiler
 {
 public:
-    struct Dependencies
-    {
-        ResourceCache::DefaultProperties defaultResourceProps;
-        ResourceCache::ResourcesMap      externalResources;
-    };
-
     [[nodiscard]] static std::unique_ptr<RenderGraphExe>
-    compile(const RenderGraph& graph, RenderContext* context, const Dependencies& dependencies);
+    compile(const RenderGraph& graph, RenderContext* context, const ResourceCache::DefaultProperties& defaults);
 
 private:
     struct PassData
@@ -32,8 +28,8 @@ private:
         std::unordered_set<std::string_view> usedOutputs;
     };
 
-    RenderGraphCompiler(const RenderGraph& graph, const Dependencies& dependencies) :
-        graph(graph), dependencies(dependencies)
+    RenderGraphCompiler(const RenderGraph& graph, const ResourceCache::DefaultProperties& defaults) :
+        graph(graph), defaults(defaults)
     {
     }
 
@@ -42,7 +38,7 @@ private:
     void validateGraph(const ResourceCache& resources) const;
     void registerResources(ResourceCache& resources) const;
 
-    const RenderGraph&    graph;
-    const Dependencies&   dependencies;
-    std::vector<PassData> passes;
+    const RenderGraph&                      graph;
+    const ResourceCache::DefaultProperties& defaults;
+    std::vector<PassData>                   passes;
 };

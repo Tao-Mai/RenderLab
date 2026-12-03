@@ -1,39 +1,81 @@
 #pragma once
 
-#include "render/impl/postprocess/ExposurePass/ExposurePassSettings.h"
-#include "render/impl/postprocess/FalcorPostProcess/FalcorPostProcessConfig.h"
-#include "render/impl/postprocess/ToneMappingPass/ToneMappingSettings.h"
-#include "render/impl/postprocess/bloom/BloomSettings.h"
-#include "algorithms/minimal/MinimalPathTracerSettings.h"
-#include "algorithms/bdpt/BdptSettings.h"
-#include "algorithms/photon/PhotonMappingSettings.h"
-#include "algorithms/path_reuse/PathReuseSettings.h"
-#include "algorithms/gdmlt/GdMltSettings.h"
-#include "algorithms/control_variates/ImageSpaceControlVariatesSettings.h"
+#include "core/Json.h"
 
-struct RenderPassOptions
+#include <map>
+#include <rfl/from_generic.hpp>
+#include <rfl/to_generic.hpp>
+#include <string>
+#include <string_view>
+#include <utility>
+
+class RenderPassOptions
 {
-    MinimalPathTracerSettings pathTracer;
+public:
+    using ReflectionType = std::map<std::string, rfl::Generic, std::less<>>;
 
-    BdptSettings bdpt;
+    RenderPassOptions() = default;
+    explicit RenderPassOptions(ReflectionType overrides) : overrides(std::move(overrides)) {}
 
-    PhotonMappingSettings photonMapping;
+    [[nodiscard]] const ReflectionType& reflection() const { return overrides; }
 
-    PathReuseSettings pathReuse;
+    template <class Settings>
+    [[nodiscard]] Settings get(std::string_view name) const
+    {
+        const auto found = overrides.find(name);
+        if (found == overrides.end())
+            return {};
 
-    GdMltSettings gdMlt;
+        auto settings = rfl::
+            from_generic<Settings, rfl::NoExtraFields, rfl::NoOptionals, rfl::EnumNamesOnly, rfl::AddTagsToVariants>(
+                found->second
+            );
+        CHECK(settings.has_value(), "invalid pass settings '{}': {}", name, settings.error().what());
 
-    ImageSpaceControlVariatesSettings controlVariates;
+        return std::move(*settings);
+    }
 
-    ExposurePassSettings exposure;
+    template <class Settings>
+    void set(std::string_view name, const Settings& settings)
+    {
+        if (settings == Settings{})
+        {
+            overrides.erase(std::string{name});
 
-    BloomSettings bloom;
+            return;
+        }
 
-    ToneMappingSettings toneMapping;
-
-    FalcorPostProcessConfig falcor;
-
-    bool showAnalyticLights = false;
+        overrides.insert_or_assign(
+            std::string{name},
+            rfl::to_generic<rfl::NoOptionals, rfl::AddTagsToVariants>(settings)
+        );
+    }
 
     bool operator==(const RenderPassOptions&) const = default;
+
+private:
+    ReflectionType overrides;
 };
+
+namespace rfl::parsing
+{
+template <class Reader, class Writer, class Processors>
+struct Parser<Reader, Writer, RenderPassOptions, Processors>
+{
+    // Override values are already serialized. Generic's internal variant must stay untagged.
+    using ValueParser = Parser<Reader, Writer, RenderPassOptions::ReflectionType, rfl::Processors<>>;
+
+    static rfl::Result<RenderPassOptions> read(const Reader& reader, const auto& value)
+    {
+        return ValueParser::read(reader, value)
+            .transform([](RenderPassOptions::ReflectionType overrides)
+                       { return RenderPassOptions{std::move(overrides)}; });
+    }
+
+    template <class Parent>
+    static void write(const Writer& writer, const RenderPassOptions& options, const Parent& parent)
+    {
+        ValueParser::write(writer, options.reflection(), parent);
+    }
+};
+}  // namespace rfl::parsing

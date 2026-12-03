@@ -20,6 +20,7 @@ enum class RenderGraphType
     PathReuse,
     GdMlt,
     ImageSpaceControlVariates,
+    PSSMLT,
 };
 
 enum class PostProcessPipeline
@@ -58,6 +59,7 @@ struct RenderGraphConfigurations
     RenderGraphConfiguration pathReuse;
     RenderGraphConfiguration gdMlt;
     RenderGraphConfiguration imageSpaceControlVariates;
+    RenderGraphConfiguration pssMlt;
 
     [[nodiscard]] RenderGraphConfiguration& get(RenderGraphType type)
     {
@@ -70,6 +72,7 @@ struct RenderGraphConfigurations
         case RenderGraphType::PathReuse: return pathReuse;
         case RenderGraphType::GdMlt: return gdMlt;
         case RenderGraphType::ImageSpaceControlVariates: return imageSpaceControlVariates;
+        case RenderGraphType::PSSMLT: return pssMlt;
         }
 
         std::unreachable();
@@ -86,22 +89,13 @@ struct RenderGraphConfigurations
         case RenderGraphType::PathReuse: return pathReuse;
         case RenderGraphType::GdMlt: return gdMlt;
         case RenderGraphType::ImageSpaceControlVariates: return imageSpaceControlVariates;
+        case RenderGraphType::PSSMLT: return pssMlt;
         }
 
         std::unreachable();
     }
 
     bool operator==(const RenderGraphConfigurations&) const = default;
-};
-
-inline const RenderGraphConfigurations kDefaultRenderGraphConfigurations{
-    .minimal = {},
-    .restir = {},
-    .bdpt = {},
-    .photonMapping = {},
-    .pathReuse = {},
-    .gdMlt = {},
-    .imageSpaceControlVariates = {},
 };
 
 struct Config
@@ -125,7 +119,7 @@ struct Config
     {
         RenderGraphType graph;
 
-        RenderGraphConfigurations graphs = kDefaultRenderGraphConfigurations;
+        RenderGraphConfigurations graphs;
     };
 
     std::filesystem::path assets;

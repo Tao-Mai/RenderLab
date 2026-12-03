@@ -1,13 +1,10 @@
 #include "render/resources/SceneAccelerationStructures.h"
 
-#include <slang-rhi.h>
 #include "core/Logger.h"
 #include "core/Vertex.h"
 #include "render/GpuScene.h"
 #include "render/RhiUtils.h"
 #include "render/resources/GpuMesh.h"
-
-#include <cstring>
 
 namespace
 {
@@ -36,7 +33,41 @@ rhi::AccelerationStructureBuildInput triangleGeometry(
     input.triangles.indexFormat       = rhi::IndexFormat::Uint32;
     input.triangles.indexCount        = indexCount;
     input.triangles.flags             = rhi::AccelerationStructureGeometryFlags::Opaque;
+
     return input;
+}
+
+rhi::ComPtr<rhi::IAccelerationStructure> buildAccelerationStructure(
+    rhi::IDevice&                               device,
+    rhi::ICommandEncoder&                       commands,
+    rhi::AccelerationStructureKind              kind,
+    const rhi::AccelerationStructureBuildInput& input
+)
+{
+    rhi::AccelerationStructureBuildDesc build;
+    build.inputs     = &input;
+    build.inputCount = 1;
+    build.flags      = rhi::AccelerationStructureBuildFlags::PreferFastTrace;
+
+    rhi::AccelerationStructureSizes sizes;
+    rhiCheck(device.getAccelerationStructureSizes(build, &sizes));
+
+    rhi::AccelerationStructureDesc desc;
+    desc.kind = kind;
+    desc.size = sizes.accelerationStructureSize;
+
+    rhi::ComPtr<rhi::IAccelerationStructure> result;
+    rhiCheck(device.createAccelerationStructure(desc, result.writeRef()));
+
+    rhi::ComPtr<rhi::IBuffer> scratch;
+    rhi::BufferDesc           scratchDesc;
+    scratchDesc.size  = sizes.scratchSize;
+    scratchDesc.usage = rhi::BufferUsage::UnorderedAccess;
+    rhiCheck(device.createBuffer(scratchDesc, nullptr, scratch.writeRef()));
+
+    commands.buildAccelerationStructure(build, result, nullptr, scratch, 0, nullptr);
+
+    return result;
 }
 
 void setInstanceTransform(rhi::AccelerationStructureInstanceDescGeneric& instance, const glm::mat4& model)
@@ -60,9 +91,9 @@ std::vector<rhi::AccelerationStructureInstanceDescGeneric> makeInstances(
         const auto                                    index = instances.size();
         rhi::AccelerationStructureInstanceDescGeneric instance{};
         setInstanceTransform(instance, draw.model);
-        instance.instanceID            = static_cast<uint32_t>(index);
-        instance.instanceMask          = kSceneMask;
-        instance.flags = rhi::AccelerationStructureInstanceFlags::TriangleFacingCullDisable |
+        instance.instanceID   = static_cast<uint32_t>(index);
+        instance.instanceMask = kSceneMask;
+        instance.flags        = rhi::AccelerationStructureInstanceFlags::TriangleFacingCullDisable |
             (draw.isOpaque ? rhi::AccelerationStructureInstanceFlags::ForceOpaque
                            : rhi::AccelerationStructureInstanceFlags::NoOpaque);
         instance.accelerationStructure = meshBlasAddresses[index];
@@ -71,25 +102,31 @@ std::vector<rhi::AccelerationStructureInstanceDescGeneric> makeInstances(
 
     return instances;
 }
-
 }  // namespace
 
+void SceneAccelerationStructures::reset()
+{
+    meshBlasCache.clear();
+    tlas.setNull();
+    builtRevision.reset();
+    ++revision;
+}
+
 rhi::IAccelerationStructure* SceneAccelerationStructures::getOrBuild(
-    rhi::IDevice& device,
-    rhi::ICommandEncoder& commands,
-    std::span<const GpuDraw> draws
+    rhi::IDevice& device, rhi::ICommandEncoder& commands, std::span<const GpuDraw> draws
 )
 {
     if (builtRevision == revision)
         return tlas;
 
     const auto meshBlasAddresses = recordBlasBuilds(device, commands, draws);
-    const auto instances = makeInstances(draws, meshBlasAddresses);
+    const auto instances         = makeInstances(draws, meshBlasAddresses);
 
     // A submitted command buffer retains its TLAS. Build a new one without modifying the old one.
     tlas = recordTlasBuild(device, commands, instances);
     commands.globalBarrier();
     builtRevision = revision;
+
     return tlas;
 }
 
@@ -103,7 +140,7 @@ std::vector<rhi::AccelerationStructureHandle> SceneAccelerationStructures::recor
     bool builtBlas = false;
     for (const auto& draw : draws)
     {
-        const auto& mesh = *draw.mesh;
+        const auto& mesh            = *draw.mesh;
         const auto [entry, created] = meshBlasCache.try_emplace({&mesh, draw.firstIndex, draw.indexCount});
         auto& blas                  = entry->second;
         if (created)
@@ -124,24 +161,7 @@ std::vector<rhi::AccelerationStructureHandle> SceneAccelerationStructures::recor
                 draw.firstIndex * sizeof(uint32_t),
                 draw.indexCount
             );
-            rhi::AccelerationStructureBuildDesc build;
-            build.inputs     = &geometry;
-            build.inputCount = 1;
-            build.flags      = rhi::AccelerationStructureBuildFlags::PreferFastTrace;
-            rhi::AccelerationStructureSizes sizes;
-            rhiCheck(device.getAccelerationStructureSizes(build, &sizes));
-            rhi::AccelerationStructureDesc desc;
-            desc.kind = rhi::AccelerationStructureKind::BottomLevel;
-            desc.size = sizes.accelerationStructureSize;
-            rhiCheck(device.createAccelerationStructure(desc, blas.writeRef()));
-
-            rhi::ComPtr<rhi::IBuffer> scratch;
-            rhi::BufferDesc scratchDesc;
-            scratchDesc.size  = sizes.scratchSize;
-            scratchDesc.usage = rhi::BufferUsage::UnorderedAccess;
-            rhiCheck(device.createBuffer(scratchDesc, nullptr, scratch.writeRef()));
-            commands.buildAccelerationStructure(build, blas, nullptr, scratch, 0, nullptr);
-
+            blas      = buildAccelerationStructure(device, commands, rhi::AccelerationStructureKind::BottomLevel, geometry);
             builtBlas = true;
         }
         addresses.push_back(blas->getHandle());
@@ -164,41 +184,19 @@ rhi::ComPtr<rhi::IAccelerationStructure> SceneAccelerationStructures::recordTlas
     if (instances.empty())
         instances = {&inactive, 1};
 
-    rhi::ComPtr<rhi::IBuffer> instanceBuffer;
     rhi::BufferDesc instanceDesc;
     instanceDesc.size       = instances.size_bytes();
     instanceDesc.memoryType = rhi::MemoryType::Upload;
     instanceDesc.usage      = rhi::BufferUsage::AccelerationStructureBuildInput;
-    rhiCheck(device.createBuffer(instanceDesc, nullptr, instanceBuffer.writeRef()));
 
-    void* data;
-    rhiCheck(device.mapBuffer(instanceBuffer, rhi::CpuAccessMode::Write, &data));
-    std::memcpy(data, instances.data(), instances.size_bytes());
-    rhiCheck(device.unmapBuffer(instanceBuffer));
+    rhi::ComPtr<rhi::IBuffer> instanceBuffer;
+    rhiCheck(device.createBuffer(instanceDesc, instances.data(), instanceBuffer.writeRef()));
 
     rhi::AccelerationStructureBuildInput geometry{};
     geometry.type      = rhi::AccelerationStructureBuildInputType::Instances;
     geometry.instances = {
         instanceBuffer, sizeof(rhi::AccelerationStructureInstanceDescGeneric), uint32_t(instances.size())
     };
-    rhi::AccelerationStructureBuildDesc build;
-    build.inputs     = &geometry;
-    build.inputCount = 1;
-    build.flags      = rhi::AccelerationStructureBuildFlags::PreferFastTrace;
 
-    rhi::AccelerationStructureSizes sizes;
-    rhiCheck(device.getAccelerationStructureSizes(build, &sizes));
-    rhi::AccelerationStructureDesc tlasDesc;
-    tlasDesc.kind = rhi::AccelerationStructureKind::TopLevel;
-    tlasDesc.size = sizes.accelerationStructureSize;
-    rhi::ComPtr<rhi::IAccelerationStructure> result;
-    rhiCheck(device.createAccelerationStructure(tlasDesc, result.writeRef()));
-
-    rhi::ComPtr<rhi::IBuffer> scratch;
-    rhi::BufferDesc scratchDesc;
-    scratchDesc.size  = sizes.scratchSize;
-    scratchDesc.usage = rhi::BufferUsage::UnorderedAccess;
-    rhiCheck(device.createBuffer(scratchDesc, nullptr, scratch.writeRef()));
-    commands.buildAccelerationStructure(build, result, nullptr, scratch, 0, nullptr);
-    return result;
+    return buildAccelerationStructure(device, commands, rhi::AccelerationStructureKind::TopLevel, geometry);
 }

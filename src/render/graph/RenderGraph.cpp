@@ -1,100 +1,83 @@
 #include "render/graph/RenderGraph.h"
 
-#include <slang-rhi.h>
-#include "core/ds/DirectedGraphTraversal.h"
 #include "core/Logger.h"
+#include "core/ds/DirectedGraphTraversal.h"
 #include "render/GpuScene.h"
 #include "render/RenderContext.h"
+#include "render/RhiUtils.h"
 
 #include <algorithm>
 #include <tuple>
 #include <utility>
 
-RenderGraph::RenderGraph(rhi::ComPtr<rhi::IDevice> device, const std::string& name) :
-    mpDevice(std::move(device)), mName(name), mpGraph(std::make_unique<DirectedGraph>())
+namespace
+{
+std::pair<std::string_view, std::string_view> parseFieldName(std::string_view name)
+{
+    const auto dot = name.rfind('.');
+    if (dot == std::string_view::npos)
+        return {name, {}};
+
+    CHECK(dot != 0 && dot + 1 < name.size(), "invalid resource endpoint '{}'", name);
+
+    return {name.substr(0, dot), name.substr(dot + 1)};
+}
+}  // namespace
+
+RenderGraph::RenderGraph(rhi::ComPtr<rhi::IDevice> device, std::string name) :
+    device(std::move(device)), name(std::move(name)), graph(std::make_unique<DirectedGraph>())
 {
 }
 
 RenderGraph::~RenderGraph()
 {
-    for (const auto& [index, node] : mNodeData)
+    for (const auto& [index, node] : nodeData)
     {
-        node.pPass->mPassChangedCB = [] {};
-        node.pPass->setScene(nullptr);
+        node.pass->passChangedCallback = [] {};
+        node.pass->setScene(nullptr);
     }
 }
 
-namespace
+uint32_t RenderGraph::getPassIndex(std::string_view passName) const
 {
-    std::pair<std::string, std::string> parseFieldName(const std::string& name)
-    {
-        const auto dot = name.rfind('.');
-        if (dot == std::string::npos)
-            return {name, {}};
+    const auto found = nameToIndex.find(passName);
 
-        CHECK(dot != 0 && dot + 1 < name.size(), "invalid resource endpoint '{}'", name);
-        return {name.substr(0, dot), name.substr(dot + 1)};
-    }
-}  // namespace
-
-uint32_t RenderGraph::getPassIndex(const std::string& name) const
-{
-    const auto found = mNameToIndex.find(name);
-    return found == mNameToIndex.end() ? kInvalidIndex : found->second;
+    return found == nameToIndex.end() ? kInvalidIndex : found->second;
 }
 
-uint32_t RenderGraph::addPass(const std::shared_ptr<RenderPass>& pass, const std::string& name)
+uint32_t RenderGraph::addPass(const std::shared_ptr<RenderPass>& pass, std::string passName)
 {
     CHECK(pass);
-    CHECK(!name.empty(), "invalid render pass instance name '{}'", name);
-    CHECK(!doesPassExist(name), "duplicate render pass '{}'", name);
+    CHECK(!passName.empty(), "invalid render pass instance name '{}'", passName);
+    CHECK(!doesPassExist(passName), "duplicate render pass '{}'", passName);
 
-    const auto index = mpGraph->addNode();
-    mNameToIndex.emplace(name, index);
-    mNodeData.emplace(index, NodeData{name, pass});
-    pass->mName          = name;
-    pass->mPassChangedCB = [this] { mRecompile = true; };
-    pass->setScene(mpScene);
-    mRecompile = true;
+    const auto index = graph->addNode();
+    nameToIndex.emplace(passName, index);
+    nodeData.emplace(index, NodeData{passName, pass});
+    pass->name                = std::move(passName);
+    pass->passChangedCallback = [this] { recompile = true; };
+    pass->setScene(scene);
+    recompile = true;
+
     return index;
 }
 
-void RenderGraph::removePass(const std::string& name)
+const std::shared_ptr<RenderPass>& RenderGraph::getPass(std::string_view passName) const
 {
-    const auto index = getPassIndex(name);
-    CHECK(index != kInvalidIndex, "unknown render pass '{}'", name);
+    const auto index = getPassIndex(passName);
+    CHECK(index != kInvalidIndex, "unknown render pass '{}'", passName);
 
-    mRecompile = true;
-    for (const auto edgeId : mpGraph->removeNode(index))
-        mEdgeData.erase(edgeId);
-    std::erase_if(mOutputs, [index](const auto& output) { return output.nodeId == index; });
-    const auto prefix = name + '.';
-    std::erase_if(
-        mCompilerDeps.externalResources,
-        [&](const auto& input) { return input.first.rfind('.') == name.size() && input.first.starts_with(prefix); }
-    );
-    const auto& node = mNodeData.at(index);
-    node.pPass->mPassChangedCB = [] {};
-    node.pPass->setScene(nullptr);
-    mNodeData.erase(index);
-    mNameToIndex.erase(name);
-}
-
-const std::shared_ptr<RenderPass>& RenderGraph::getPass(const std::string& name) const
-{
-    const auto index = getPassIndex(name);
-    CHECK(index != kInvalidIndex, "unknown render pass '{}'", name);
-    return mNodeData.at(index).pPass;
+    return nodeData.at(index).pass;
 }
 
 void RenderGraph::applyPassSettings(const RenderPassOptions& options)
 {
-    for (const auto& [index, node] : mNodeData)
-        if (const auto apply = node.pPass->getSettingsBinding().apply)
-            apply(*node.pPass, options);
+    for (const auto& [index, node] : nodeData)
+        if (const auto apply = node.pass->getSettingsBinding().apply)
+            apply(*node.pass, options);
 }
 
-uint32_t RenderGraph::getEdge(const std::string& source, const std::string& target)
+uint32_t RenderGraph::getEdge(std::string_view source, std::string_view target) const
 {
     const auto [srcPass, srcField] = parseFieldName(source);
     const auto [dstPass, dstField] = parseFieldName(target);
@@ -103,230 +86,156 @@ uint32_t RenderGraph::getEdge(const std::string& source, const std::string& targ
     if (sourceId == kInvalidIndex || targetId == kInvalidIndex)
         return kInvalidIndex;
 
-    const auto& node = *mpGraph->getNode(sourceId);
+    const auto& node = *graph->getNode(sourceId);
     for (uint32_t index = 0; index < node.getOutgoingEdgeCount(); ++index)
     {
         const auto  edgeId = node.getOutgoingEdge(index);
-        const auto& data   = mEdgeData.at(edgeId);
-        if (mpGraph->getEdge(edgeId)->getDestNode() == targetId && data.srcField == srcField &&
-            data.dstField == dstField)
+        const auto& data   = edgeData.at(edgeId);
+        if (graph->getEdge(edgeId)->getDestNode() == targetId && data.srcField == srcField && data.dstField == dstField)
             return edgeId;
     }
+
     return kInvalidIndex;
 }
 
-uint32_t RenderGraph::addEdge(const std::string& source, const std::string& target)
+uint32_t RenderGraph::addEdge(std::string_view source, std::string_view target)
 {
-    auto [srcPass, srcField] = parseFieldName(source);
-    auto [dstPass, dstField] = parseFieldName(target);
-    const auto sourceId = getPassIndex(srcPass);
-    const auto targetId = getPassIndex(dstPass);
+    const auto [srcPass, srcField] = parseFieldName(source);
+    const auto [dstPass, dstField] = parseFieldName(target);
+    const auto sourceId            = getPassIndex(srcPass);
+    const auto targetId            = getPassIndex(dstPass);
     CHECK(sourceId != kInvalidIndex, "unknown render pass '{}'", srcPass);
     CHECK(targetId != kInvalidIndex, "unknown render pass '{}'", dstPass);
     CHECK(sourceId != targetId && (srcField.empty() == dstField.empty()), "invalid edge '{}' -> '{}'", source, target);
+
     if (const auto existing = getEdge(source, target); existing != kInvalidIndex)
         return existing;
+
     if (!dstField.empty())
     {
-        const auto& node = *mpGraph->getNode(targetId);
+        const auto& node = *graph->getNode(targetId);
         for (uint32_t index = 0; index < node.getIncomingEdgeCount(); ++index)
             CHECK(
-                mEdgeData.at(node.getIncomingEdge(index)).dstField != dstField,
+                edgeData.at(node.getIncomingEdge(index)).dstField != dstField,
                 "input '{}' already has an edge",
                 target
             );
     }
+
     CHECK(
-        !DirectedGraphPathDetector::hasPath(*mpGraph, targetId, sourceId),
+        !DirectedGraphPathDetector::hasPath(*graph, targetId, sourceId),
         "edge '{}' -> '{}' introduces a cycle",
         source,
         target
     );
 
-    const auto edgeId = mpGraph->addEdge(sourceId, targetId);
-    mEdgeData.emplace(edgeId, EdgeData{std::move(srcField), std::move(dstField)});
-    mRecompile = true;
+    const auto edgeId = graph->addEdge(sourceId, targetId);
+    edgeData.emplace(edgeId, EdgeData{std::string{srcField}, std::string{dstField}});
+    recompile = true;
+
     return edgeId;
 }
 
-void RenderGraph::removeEdge(const std::string& source, const std::string& target)
+void RenderGraph::markOutput(std::string_view outputName)
 {
-    const auto edgeId = getEdge(source, target);
-    CHECK(edgeId != kInvalidIndex, "unknown edge '{}' -> '{}'", source, target);
-    removeEdge(edgeId);
-}
-
-void RenderGraph::removeEdge(uint32_t edgeId)
-{
-    CHECK(mpGraph->doesEdgeExist(edgeId), "unknown edge {}", edgeId);
-    mpGraph->removeEdge(edgeId);
-    mEdgeData.erase(edgeId);
-    mRecompile = true;
-}
-
-void RenderGraph::setInput(const std::string& name, rhi::IResource* resource)
-{
-    auto& inputs = mCompilerDeps.externalResources;
-    const auto current = inputs.find(name);
-    if (!resource)
-    {
-        CHECK(current != inputs.end(), "input '{}' is not registered", name);
-        inputs.erase(current);
-        mRecompile = true;
-        return;
-    }
-
-    const auto desc = ResourceCache::describe(*resource);
-    CHECK(desc, "unsupported resource for graph input '{}'", name);
-    if (current == inputs.end())
-    {
-        const auto [pass, field] = parseFieldName(name);
-        CHECK(doesPassExist(pass) && !field.empty(), "invalid input '{}'", name);
-        inputs.emplace(name, resource);
-        mRecompile = true;
-        return;
-    }
-
-    if (current->second.get() == resource)
-        return;
-    mRecompile |= !ResourceCache::sameDescription(*ResourceCache::describe(*current->second), *desc);
-    current->second = resource;
-    if (!needsCompilation())
-        mpExe->setInput(name, resource);
-}
-
-void RenderGraph::markOutput(const std::string& name)
-{
-    if (name == "*")
-    {
-        for (const auto& output : getAvailableOutputs())
-            markOutput(output);
-        return;
-    }
-
-    auto [pass, field] = parseFieldName(name);
-    const auto node = getPassIndex(pass);
-    CHECK(node != kInvalidIndex && !field.empty(), "invalid render graph output '{}'", name);
-    GraphOut   output{node, std::move(field)};
-    const auto found = std::ranges::find(mOutputs, output);
-    if (found == mOutputs.end())
-    {
-        mOutputs.push_back(std::move(output));
-        mRecompile = true;
-    }
-}
-
-void RenderGraph::unmarkOutput(const std::string& name)
-{
-    const auto [pass, field] = parseFieldName(name);
+    const auto [pass, field] = parseFieldName(outputName);
     const auto node          = getPassIndex(pass);
-    CHECK(node != kInvalidIndex && !field.empty(), "invalid render graph output '{}'", name);
-    const auto found = std::ranges::find(mOutputs, GraphOut{node, field});
-    if (found != mOutputs.end())
+    CHECK(node != kInvalidIndex && !field.empty(), "invalid render graph output '{}'", outputName);
+
+    GraphOut output{node, std::string{field}};
+    if (std::ranges::find(outputs, output) == outputs.end())
     {
-        mOutputs.erase(found);
-        mRecompile = true;
+        outputs.push_back(std::move(output));
+        recompile = true;
     }
 }
 
-bool RenderGraph::isGraphOutput(const std::string& name) const
+bool RenderGraph::isGraphOutput(std::string_view outputName) const
 {
-    const auto [pass, field] = parseFieldName(name);
-    return isGraphOutput(GraphOut{getPassIndex(pass), field});
+    const auto [pass, field] = parseFieldName(outputName);
+
+    return isGraphOutput(GraphOut{getPassIndex(pass), std::string{field}});
 }
 
 bool RenderGraph::isGraphOutput(const GraphOut& output) const
 {
-    return std::ranges::find(mOutputs, output) != mOutputs.end();
+    return std::ranges::find(outputs, output) != outputs.end();
 }
 
-rhi::ComPtr<rhi::IResource> RenderGraph::getOutput(const std::string& name)
+rhi::ComPtr<rhi::IResource> RenderGraph::getOutput(std::string_view outputName)
 {
-    CHECK(mpExe && !mRecompile, "compile the graph before fetching '{}'", name);
-    CHECK(isGraphOutput(name), "'{}' is not a marked graph output", name);
-    return mpExe->getResource(name);
+    CHECK(exe && !recompile, "compile the graph before fetching '{}'", outputName);
+    CHECK(isGraphOutput(outputName), "'{}' is not a marked graph output", outputName);
+
+    return exe->getResource(outputName);
 }
 
 rhi::ComPtr<rhi::IResource> RenderGraph::getOutput(uint32_t index)
 {
-    CHECK(mpExe && !mRecompile && index < mOutputs.size());
-    return mpExe->getOutput(index);
+    CHECK(exe && !recompile && index < outputs.size());
+
+    return exe->getOutput(index);
 }
 
 std::string RenderGraph::getOutputName(size_t index) const
 {
+    const auto& output = outputs[index];
 
-    const auto& output = mOutputs[index];
-    return mNodeData.at(output.nodeId).name + '.' + output.field;
-}
-
-std::vector<std::string> RenderGraph::getAvailableOutputs() const
-{
-    std::vector<std::string> names;
-    const auto&              defaults = mCompilerDeps.defaultResourceProps;
-    for (uint32_t node = 0; node < mpGraph->getCurrentNodeId(); ++node)
-    {
-        if (!mpGraph->doesNodeExist(node))
-            continue;
-        const auto& data       = mNodeData.at(node);
-        const auto  reflection = data.pPass->reflect(defaults);
-        for (const auto& field : reflection.fields())
-            if (is_set(field.visibility, RenderPassReflection::Visibility::Output))
-                names.push_back(data.name + '.' + field.name);
-    }
-    return names;
+    return nodeData.at(output.nodeId).name + '.' + output.field;
 }
 
 bool RenderGraph::hasSameTopology(const RenderGraph& other) const
 {
-    if (mNodeData.size() != other.mNodeData.size() || mEdgeData.size() != other.mEdgeData.size() ||
-        mOutputs.size() != other.mOutputs.size())
+    if (nodeData.size() != other.nodeData.size() || edgeData.size() != other.edgeData.size() ||
+        outputs.size() != other.outputs.size())
         return false;
 
-    for (const auto& [name, index] : mNameToIndex)
+    for (const auto& [passName, index] : nameToIndex)
     {
-        const auto otherIndex = other.getPassIndex(name);
+        const auto otherIndex = other.getPassIndex(passName);
         if (otherIndex == kInvalidIndex ||
-            mNodeData.at(index).pPass->getType() != other.mNodeData.at(otherIndex).pPass->getType())
+            nodeData.at(index).pass->getType() != other.nodeData.at(otherIndex).pass->getType())
             return false;
     }
 
-    for (size_t index = 0; index < mOutputs.size(); ++index)
+    for (size_t index = 0; index < outputs.size(); ++index)
     {
-        const auto& output     = mOutputs[index];
-        const auto& nextOutput = other.mOutputs[index];
+        const auto& output     = outputs[index];
+        const auto& nextOutput = other.outputs[index];
         if (output.field != nextOutput.field ||
-            mNodeData.at(output.nodeId).name != other.mNodeData.at(nextOutput.nodeId).name)
+            nodeData.at(output.nodeId).name != other.nodeData.at(nextOutput.nodeId).name)
             return false;
     }
 
-    const auto edgeEndpoints = [](const RenderGraph& graph)
+    const auto edgeEndpoints = [](const RenderGraph& targetGraph)
     {
         std::vector<std::tuple<std::string_view, std::string_view, std::string_view, std::string_view>> endpoints;
-        endpoints.reserve(graph.mEdgeData.size());
-        for (const auto& [id, data] : graph.mEdgeData)
+        endpoints.reserve(targetGraph.edgeData.size());
+        for (const auto& [id, data] : targetGraph.edgeData)
         {
-            const auto& edge = *graph.mpGraph->getEdge(id);
+            const auto& edge = *targetGraph.graph->getEdge(id);
             endpoints.emplace_back(
-                graph.mNodeData.at(edge.getSourceNode()).name,
+                targetGraph.nodeData.at(edge.getSourceNode()).name,
                 data.srcField,
-                graph.mNodeData.at(edge.getDestNode()).name,
+                targetGraph.nodeData.at(edge.getDestNode()).name,
                 data.dstField
             );
         }
         std::ranges::sort(endpoints);
+
         return endpoints;
     };
+
     return edgeEndpoints(*this) == edgeEndpoints(other);
 }
 
 void RenderGraph::onResize(glm::uvec2 extent, rhi::Format format)
 {
     const ResourceCache::DefaultProperties defaults{extent, format};
-    if (defaults != mCompilerDeps.defaultResourceProps)
+    if (defaults != defaultResourceProps)
     {
-        mCompilerDeps.defaultResourceProps = defaults;
-        mRecompile = true;
+        defaultResourceProps = defaults;
+        recompile            = true;
     }
 }
 
@@ -335,25 +244,25 @@ void RenderGraph::compile(RenderContext* context)
     if (!needsCompilation())
         return;
 
-    mpExe.reset();
-    mpExe = RenderGraphCompiler::compile(*this, context, mCompilerDeps);
-    mRecompile = false;
+    exe.reset();
+    exe       = RenderGraphCompiler::compile(*this, context, defaultResourceProps);
+    recompile = false;
 }
 
 void RenderGraph::execute(RenderContext* context)
 {
     compile(context);
-    mpExe->execute(context, mPassesDictionary, mCompilerDeps.defaultResourceProps.dims);
+    exe->execute(context, passesDictionary, defaultResourceProps.dims);
 }
 
-void RenderGraph::setScene(GpuScene* scene)
+void RenderGraph::setScene(GpuScene* nextScene)
 {
-    if (mpScene == scene)
+    if (scene == nextScene)
         return;
 
-    mpScene = scene;
-    for (const auto& [index, node] : mNodeData)
-        node.pPass->setScene(scene);
+    scene = nextScene;
+    for (const auto& [index, node] : nodeData)
+        node.pass->setScene(scene);
 }
 
 void RenderGraph::onSceneUpdates(RenderContext* context, SceneUpdateFlags updates)
@@ -363,43 +272,25 @@ void RenderGraph::onSceneUpdates(RenderContext* context, SceneUpdateFlags update
 
     // The renderer reuses its GpuScene across scene replacements.
     if (is_set(updates, SceneUpdateFlags::Scene))
-        for (const auto& [index, node] : mNodeData)
-            node.pPass->setScene(mpScene);
+        for (const auto& [index, node] : nodeData)
+            node.pass->setScene(scene);
 
-    for (const auto& [index, node] : mNodeData)
-        node.pPass->onSceneUpdates(context, updates);
+    for (const auto& [index, node] : nodeData)
+        node.pass->onSceneUpdates(context, updates);
 }
 
-void RenderGraph::renderUI(
-    const PassEditorContext& context, Gui::Widgets& widgets, RenderPassOptions& options
-)
+void RenderGraph::renderUI(const PassEditorContext& context, Gui::Widgets& widgets, RenderPassOptions& options)
 {
-    if (mpExe)
-        mpExe->renderUI(context, widgets, options);
+    if (exe)
+        exe->renderUI(context, widgets, options);
 }
 
-namespace
+rhi::ComPtr<rhi::ITexture> RenderGraph::getOutputTexture(std::string_view outputName)
 {
-template <class T>
-rhi::ComPtr<T> queryResource(rhi::IResource* resource)
-{
-    rhi::ComPtr<T> typed;
-    if (resource &&
-        SLANG_SUCCEEDED(resource->queryInterface(T::getTypeGuid(), reinterpret_cast<void**>(typed.writeRef()))))
-        return typed;
-    return {};
+    return queryResource<rhi::ITexture>(getOutput(outputName));
 }
-}  // namespace
 
-rhi::ComPtr<rhi::ITexture> RenderGraph::getOutputTexture(const std::string& name)
-{
-    return queryResource<rhi::ITexture>(getOutput(name));
-}
 rhi::ComPtr<rhi::ITexture> RenderGraph::getOutputTexture(uint32_t index)
 {
     return queryResource<rhi::ITexture>(getOutput(index));
-}
-rhi::ComPtr<rhi::IBuffer> RenderGraph::getOutputBuffer(const std::string& name)
-{
-    return queryResource<rhi::IBuffer>(getOutput(name));
 }

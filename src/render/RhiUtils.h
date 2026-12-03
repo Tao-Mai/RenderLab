@@ -1,31 +1,112 @@
 #pragma once
 
+#include <slang-rhi.h>
+#include "core/Logger.h"
+
 #include <algorithm>
+#include <cstddef>
 #include <cstdint>
 #include <source_location>
-#include <slang-rhi.h>
+#include <span>
 #include <utility>
-
-#include "core/Logger.h"
 
 inline void rhiCheck(SlangResult result, const std::source_location& location = std::source_location::current())
 {
     if (SLANG_FAILED(result))
         logger::detail::checkFail(
-            location.file_name(), static_cast<int>(location.line()), "SLANG_SUCCEEDED(result)",
-            "slang-rhi failed: {:#x} in {}", static_cast<uint32_t>(result), location.function_name());
+            location.file_name(),
+            static_cast<int>(location.line()),
+            "SLANG_SUCCEEDED(result)",
+            "slang-rhi failed: {:#x} in {}",
+            static_cast<uint32_t>(result),
+            location.function_name()
+        );
 }
 
-inline void ensureBufferCapacity(rhi::IDevice& device, rhi::ComPtr<rhi::IBuffer>& buffer, uint64_t minimumSize)
+inline bool ensureBufferCapacity(rhi::IDevice& device, rhi::ComPtr<rhi::IBuffer>& buffer, uint64_t minimumSize)
 {
     auto desc = buffer->getDesc();
     if (desc.size >= minimumSize)
-        return;
+        return false;
 
     desc.size = std::max(minimumSize, desc.size * 2);
     rhi::ComPtr<rhi::IBuffer> replacement;
     rhiCheck(device.createBuffer(desc, nullptr, replacement.writeRef()));
     buffer = std::move(replacement);
+
+    return true;
+}
+
+inline bool uploadBuffer(
+    rhi::IDevice&              device,
+    rhi::ICommandEncoder&      commands,
+    rhi::ComPtr<rhi::IBuffer>& buffer,
+    std::span<const std::byte> bytes,
+    rhi::BufferUsage           usage = rhi::BufferUsage::ShaderResource | rhi::BufferUsage::CopyDestination
+)
+{
+    bool recreated = false;
+    if (buffer)
+        recreated = ensureBufferCapacity(device, buffer, bytes.size());
+    else
+    {
+        rhi::BufferDesc desc;
+        desc.size  = bytes.size();
+        desc.usage = usage;
+        rhiCheck(device.createBuffer(desc, nullptr, buffer.writeRef()));
+        recreated = true;
+    }
+
+    rhiCheck(commands.uploadBufferData(buffer, 0, bytes.size(), bytes.data()));
+
+    return recreated;
+}
+
+template <class T>
+[[nodiscard]] inline rhi::ComPtr<T> queryResource(rhi::IResource* resource)
+{
+    rhi::ComPtr<T> typed;
+    if (resource &&
+        SLANG_SUCCEEDED(resource->queryInterface(T::getTypeGuid(), reinterpret_cast<void**>(typed.writeRef()))))
+        return typed;
+
+    return {};
+}
+
+[[nodiscard]] inline rhi::Extent3D dispatchGroups(rhi::IComputePipeline* pipeline, rhi::Extent3D threads)
+{
+    SlangUInt groupSize[3];
+    pipeline->getProgram()->getSlangComponentType()->getLayout()->getEntryPointByIndex(0)->getComputeThreadGroupSize(
+        3, groupSize
+    );
+
+    return {
+        uint32_t((threads.width + groupSize[0] - 1) / groupSize[0]),
+        uint32_t((threads.height + groupSize[1] - 1) / groupSize[1]),
+        uint32_t((threads.depth + groupSize[2] - 1) / groupSize[2]),
+    };
+}
+
+[[nodiscard]] inline rhi::RenderState viewportState(rhi::Viewport viewport)
+{
+    const rhi::ScissorRect scissor{
+        uint32_t(viewport.originX),
+        uint32_t(viewport.originY),
+        uint32_t(viewport.originX + viewport.extentX),
+        uint32_t(viewport.originY + viewport.extentY),
+    };
+
+    return {
+        .viewports        = {viewport},
+        .viewportCount    = 1,
+        .scissorRects     = {scissor},
+        .scissorRectCount = 1,
+    };
+}
+
+[[nodiscard]] inline rhi::RenderState fullscreenState(rhi::Extent3D size)
+{
+    return viewportState(rhi::Viewport::fromSize(float(size.width), float(size.height)));
 }
 
 inline void requireRayQuery(rhi::IDevice& device)

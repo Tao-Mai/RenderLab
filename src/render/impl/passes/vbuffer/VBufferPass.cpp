@@ -41,10 +41,10 @@ void validateShaderLayout(rhi::IShaderProgram& program)
 }
 }  // namespace
 
-VBufferPass::VBufferPass(rhi::ComPtr<rhi::IDevice> device) :
-    RenderPass(std::move(device), {.type = kType, .ports = kPorts}),
+VBufferPass::VBufferPass(rhi::ComPtr<rhi::IDevice> targetDevice) :
+    RenderPass(std::move(targetDevice), {.type = kType, .ports = kPorts}),
     program(
-        *mpDevice,
+        *device,
         {
             .source = "passes/vbuffer/vbuffer.slang",
             .maxRecursion = kMaxRayRecursion,
@@ -57,7 +57,7 @@ VBufferPass::VBufferPass(rhi::ComPtr<rhi::IDevice> device) :
     )
 {
     rhi::FormatSupport support;
-    rhiCheck(mpDevice->getFormatSupport(kMotionVectorFormat, &support));
+    rhiCheck(device->getFormatSupport(kMotionVectorFormat, &support));
     CHECK(rhi::is_set(support, rhi::FormatSupport::ShaderUavStore), "VBufferPass requires RG32Float storage writes");
 }
 
@@ -66,7 +66,7 @@ void VBufferPass::execute(RenderContext* context, const RenderData& renderData)
     auto& commands = *context->commands;
     auto* output = renderData.getTexture(kHit);
     auto* motionVector = renderData.getTexture(kMotionVector);
-    if (!mpScene)
+    if (!scene)
     {
         uint32_t miss[4]{0, 0, 0, 0};
         commands.clearTextureUint(output, rhi::kEntireTexture, miss);
@@ -77,8 +77,8 @@ void VBufferPass::execute(RenderContext* context, const RenderData& renderData)
     }
 
     const auto& version = program.getActiveVersion(*context->shaderManager);
-    auto* tlas = mpScene->prepareRayTracing(commands);
-    mpScene->bindSceneData(*version.shaderObject, tlas);
+    auto* tlas = scene->prepareRayTracing(commands);
+    scene->bindSceneData(*version.shaderObject, tlas);
     rhiCheck(rhi::ShaderCursor(version.shaderObject)[kHitImage].setBinding(output));
     rhiCheck(rhi::ShaderCursor(version.shaderObject)[kMotionVectorImage].setBinding(motionVector));
 

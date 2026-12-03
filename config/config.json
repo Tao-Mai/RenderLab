@@ -16,7 +16,9 @@
         "uiExpanded": {
             "accumulate": true,
             "bdpt": true,
+            "bloom": false,
             "debug": false,
+            "exposure": false,
             "falcor": false,
             "falcor/FalcorSimplePostFX/Lens FX": true,
             "falcor/FalcorSimplePostFX/Offset/Power/Scale (color)": false,
@@ -24,11 +26,13 @@
             "falcor/FalcorSimplePostFX/Saturation": false,
             "pathReuse": true,
             "pathTracer": true,
-            "photonMapping": false
+            "photonMapping": false,
+            "pssMlt": false,
+            "toneMapping": false
         }
     },
     "renderer": {
-        "graph": "Minimal",
+        "graph": "PSSMLT",
         "graphs": {
             "minimal": {
                 "parameters": {
@@ -41,72 +45,6 @@
                     "pathTracer": {
                         "maxBounces": 8
                     },
-                    "bdpt": {
-                        "maxPathLength": 8,
-                        "lightTracing": true
-                    },
-                    "photonMapping": {
-                        "maxPathLength": 8,
-                        "photonsPerFrame": 65536,
-                        "gatherRadius": 0.009999999776482582
-                    },
-                    "pathReuse": {
-                        "maxBounces": 6,
-                        "lightSamples": 1,
-                        "grouping": "NRooks",
-                        "reusePaths": true,
-                        "shiftGroups": true
-                    },
-                    "gdMlt": {
-                        "maxPathLength": 8,
-                        "chainCount": 4096,
-                        "bootstrapSamples": 65536,
-                        "mutationsPerFrame": 16,
-                        "seed": 1,
-                        "separateDirect": true,
-                        "largeStepProbability": 0.30000001192092896,
-                        "minStep": 0.0009765625,
-                        "maxStep": 0.0625,
-                        "alpha": 0.20000000298023224,
-                        "reconstruction": "L1",
-                        "solverIterations": 128,
-                        "irlsIterations": 4,
-                        "irlsEpsilon": 0.0010000000474974513
-                    },
-                    "controlVariates": {
-                        "mode": "GradientDomain",
-                        "reconstruction": "Weighted",
-                        "maxBounces": 6,
-                        "samplesPerFrame": 4,
-                        "iterations": 100,
-                        "seed": 1,
-                        "controlSamples": 256,
-                        "varianceEpsilon": 0.009999999776482582,
-                        "poissonAlpha": 0.20000000298023224,
-                        "prefilter": true
-                    },
-                    "exposure": {
-                        "mode": "Manual",
-                        "ev100": -0.2630344033241272,
-                        "exposureCompensation": 0.0,
-                        "automatic": {
-                            "minEv100": -6.0,
-                            "maxEv100": 20.0,
-                            "brightAdaptationSpeed": 3.0,
-                            "darkAdaptationSpeed": 1.0,
-                            "lowPercentile": 0.019999999552965164,
-                            "highPercentile": 0.9800000190734863
-                        }
-                    },
-                    "bloom": {
-                        "intensity": 0.020999999716877937,
-                        "scatter": 0.699999988079071,
-                        "filterRadius": 1.100000023841858,
-                        "levels": 5
-                    },
-                    "toneMapping": {
-                        "mode": "Neutral"
-                    },
                     "falcor": {
                         "toneMapper": {
                             "exposureCompensation": 0.0,
@@ -155,8 +93,7 @@
                             "colorScaleScalar": 0.0,
                             "colorPowerScalar": 0.0
                         }
-                    },
-                    "showAnalyticLights": false
+                    }
                 }
             },
             "restir": {
@@ -167,75 +104,6 @@
                     "bloom": true
                 },
                 "passes": {
-                    "pathTracer": {
-                        "maxBounces": 1
-                    },
-                    "bdpt": {
-                        "maxPathLength": 8,
-                        "lightTracing": true
-                    },
-                    "photonMapping": {
-                        "maxPathLength": 8,
-                        "photonsPerFrame": 65536,
-                        "gatherRadius": 0.009999999776482582
-                    },
-                    "pathReuse": {
-                        "maxBounces": 6,
-                        "lightSamples": 1,
-                        "grouping": "NRooks",
-                        "reusePaths": true,
-                        "shiftGroups": true
-                    },
-                    "gdMlt": {
-                        "maxPathLength": 8,
-                        "chainCount": 4096,
-                        "bootstrapSamples": 65536,
-                        "mutationsPerFrame": 16,
-                        "seed": 1,
-                        "separateDirect": true,
-                        "largeStepProbability": 0.30000001192092896,
-                        "minStep": 0.0009765625,
-                        "maxStep": 0.0625,
-                        "alpha": 0.20000000298023224,
-                        "reconstruction": "L1",
-                        "solverIterations": 128,
-                        "irlsIterations": 4,
-                        "irlsEpsilon": 0.0010000000474974513
-                    },
-                    "controlVariates": {
-                        "mode": "GradientDomain",
-                        "reconstruction": "Weighted",
-                        "maxBounces": 6,
-                        "samplesPerFrame": 4,
-                        "iterations": 100,
-                        "seed": 1,
-                        "controlSamples": 256,
-                        "varianceEpsilon": 0.009999999776482582,
-                        "poissonAlpha": 0.20000000298023224,
-                        "prefilter": true
-                    },
-                    "exposure": {
-                        "mode": "Manual",
-                        "ev100": -0.2630344033241272,
-                        "exposureCompensation": 0.0,
-                        "automatic": {
-                            "minEv100": -6.0,
-                            "maxEv100": 20.0,
-                            "brightAdaptationSpeed": 3.0,
-                            "darkAdaptationSpeed": 1.0,
-                            "lowPercentile": 0.019999999552965164,
-                            "highPercentile": 0.9800000190734863
-                        }
-                    },
-                    "bloom": {
-                        "intensity": 0.020999999716877937,
-                        "scatter": 0.699999988079071,
-                        "filterRadius": 1.100000023841858,
-                        "levels": 5
-                    },
-                    "toneMapping": {
-                        "mode": "Neutral"
-                    },
                     "falcor": {
                         "toneMapper": {
                             "exposureCompensation": 0.0,
@@ -284,8 +152,7 @@
                             "colorScaleScalar": 0.0,
                             "colorPowerScalar": 0.0
                         }
-                    },
-                    "showAnalyticLights": false
+                    }
                 }
             },
             "bdpt": {
@@ -296,74 +163,9 @@
                     "bloom": true
                 },
                 "passes": {
-                    "pathTracer": {
-                        "maxBounces": 0
-                    },
                     "bdpt": {
                         "maxPathLength": 5,
                         "lightTracing": true
-                    },
-                    "photonMapping": {
-                        "maxPathLength": 8,
-                        "photonsPerFrame": 65536,
-                        "gatherRadius": 0.009999999776482582
-                    },
-                    "pathReuse": {
-                        "maxBounces": 6,
-                        "lightSamples": 1,
-                        "grouping": "NRooks",
-                        "reusePaths": true,
-                        "shiftGroups": true
-                    },
-                    "gdMlt": {
-                        "maxPathLength": 8,
-                        "chainCount": 4096,
-                        "bootstrapSamples": 65536,
-                        "mutationsPerFrame": 16,
-                        "seed": 1,
-                        "separateDirect": true,
-                        "largeStepProbability": 0.30000001192092896,
-                        "minStep": 0.0009765625,
-                        "maxStep": 0.0625,
-                        "alpha": 0.20000000298023224,
-                        "reconstruction": "L1",
-                        "solverIterations": 128,
-                        "irlsIterations": 4,
-                        "irlsEpsilon": 0.0010000000474974513
-                    },
-                    "controlVariates": {
-                        "mode": "GradientDomain",
-                        "reconstruction": "Weighted",
-                        "maxBounces": 6,
-                        "samplesPerFrame": 4,
-                        "iterations": 100,
-                        "seed": 1,
-                        "controlSamples": 256,
-                        "varianceEpsilon": 0.009999999776482582,
-                        "poissonAlpha": 0.20000000298023224,
-                        "prefilter": true
-                    },
-                    "exposure": {
-                        "mode": "Manual",
-                        "ev100": -0.2630344033241272,
-                        "exposureCompensation": 0.0,
-                        "automatic": {
-                            "minEv100": -6.0,
-                            "maxEv100": 20.0,
-                            "brightAdaptationSpeed": 3.0,
-                            "darkAdaptationSpeed": 1.0,
-                            "lowPercentile": 0.019999999552965164,
-                            "highPercentile": 0.9800000190734863
-                        }
-                    },
-                    "bloom": {
-                        "intensity": 0.020999999716877937,
-                        "scatter": 0.699999988079071,
-                        "filterRadius": 1.100000023841858,
-                        "levels": 5
-                    },
-                    "toneMapping": {
-                        "mode": "Neutral"
                     },
                     "falcor": {
                         "toneMapper": {
@@ -413,8 +215,7 @@
                             "colorScaleScalar": 0.0,
                             "colorPowerScalar": 0.0
                         }
-                    },
-                    "showAnalyticLights": false
+                    }
                 }
             },
             "photonMapping": {
@@ -425,74 +226,10 @@
                     "bloom": true
                 },
                 "passes": {
-                    "pathTracer": {
-                        "maxBounces": 8
-                    },
-                    "bdpt": {
-                        "maxPathLength": 8,
-                        "lightTracing": true
-                    },
                     "photonMapping": {
                         "maxPathLength": 8,
                         "photonsPerFrame": 65536,
                         "gatherRadius": 0.009999999776482582
-                    },
-                    "pathReuse": {
-                        "maxBounces": 6,
-                        "lightSamples": 1,
-                        "grouping": "NRooks",
-                        "reusePaths": true,
-                        "shiftGroups": true
-                    },
-                    "gdMlt": {
-                        "maxPathLength": 8,
-                        "chainCount": 4096,
-                        "bootstrapSamples": 65536,
-                        "mutationsPerFrame": 16,
-                        "seed": 1,
-                        "separateDirect": true,
-                        "largeStepProbability": 0.30000001192092896,
-                        "minStep": 0.0009765625,
-                        "maxStep": 0.0625,
-                        "alpha": 0.20000000298023224,
-                        "reconstruction": "L1",
-                        "solverIterations": 128,
-                        "irlsIterations": 4,
-                        "irlsEpsilon": 0.0010000000474974513
-                    },
-                    "controlVariates": {
-                        "mode": "GradientDomain",
-                        "reconstruction": "Weighted",
-                        "maxBounces": 6,
-                        "samplesPerFrame": 4,
-                        "iterations": 100,
-                        "seed": 1,
-                        "controlSamples": 256,
-                        "varianceEpsilon": 0.009999999776482582,
-                        "poissonAlpha": 0.20000000298023224,
-                        "prefilter": true
-                    },
-                    "exposure": {
-                        "mode": "Manual",
-                        "ev100": -0.2630344033241272,
-                        "exposureCompensation": 0.0,
-                        "automatic": {
-                            "minEv100": -6.0,
-                            "maxEv100": 20.0,
-                            "brightAdaptationSpeed": 3.0,
-                            "darkAdaptationSpeed": 1.0,
-                            "lowPercentile": 0.019999999552965164,
-                            "highPercentile": 0.9800000190734863
-                        }
-                    },
-                    "bloom": {
-                        "intensity": 0.020999999716877937,
-                        "scatter": 0.699999988079071,
-                        "filterRadius": 1.100000023841858,
-                        "levels": 5
-                    },
-                    "toneMapping": {
-                        "mode": "Neutral"
                     },
                     "falcor": {
                         "toneMapper": {
@@ -542,8 +279,7 @@
                             "colorScaleScalar": 0.0,
                             "colorPowerScalar": 0.0
                         }
-                    },
-                    "showAnalyticLights": false
+                    }
                 }
             },
             "pathReuse": {
@@ -554,74 +290,12 @@
                     "bloom": true
                 },
                 "passes": {
-                    "pathTracer": {
-                        "maxBounces": 8
-                    },
-                    "bdpt": {
-                        "maxPathLength": 8,
-                        "lightTracing": true
-                    },
-                    "photonMapping": {
-                        "maxPathLength": 8,
-                        "photonsPerFrame": 65536,
-                        "gatherRadius": 0.009999999776482582
-                    },
                     "pathReuse": {
                         "maxBounces": 6,
                         "lightSamples": 1,
                         "grouping": "NRooks",
                         "reusePaths": true,
                         "shiftGroups": true
-                    },
-                    "gdMlt": {
-                        "maxPathLength": 8,
-                        "chainCount": 4096,
-                        "bootstrapSamples": 65536,
-                        "mutationsPerFrame": 16,
-                        "seed": 1,
-                        "separateDirect": true,
-                        "largeStepProbability": 0.30000001192092896,
-                        "minStep": 0.0009765625,
-                        "maxStep": 0.0625,
-                        "alpha": 0.20000000298023224,
-                        "reconstruction": "L1",
-                        "solverIterations": 128,
-                        "irlsIterations": 4,
-                        "irlsEpsilon": 0.0010000000474974513
-                    },
-                    "controlVariates": {
-                        "mode": "GradientDomain",
-                        "reconstruction": "Weighted",
-                        "maxBounces": 6,
-                        "samplesPerFrame": 4,
-                        "iterations": 100,
-                        "seed": 1,
-                        "controlSamples": 256,
-                        "varianceEpsilon": 0.009999999776482582,
-                        "poissonAlpha": 0.20000000298023224,
-                        "prefilter": true
-                    },
-                    "exposure": {
-                        "mode": "Manual",
-                        "ev100": -0.2630344033241272,
-                        "exposureCompensation": 0.0,
-                        "automatic": {
-                            "minEv100": -6.0,
-                            "maxEv100": 20.0,
-                            "brightAdaptationSpeed": 3.0,
-                            "darkAdaptationSpeed": 1.0,
-                            "lowPercentile": 0.019999999552965164,
-                            "highPercentile": 0.9800000190734863
-                        }
-                    },
-                    "bloom": {
-                        "intensity": 0.020999999716877937,
-                        "scatter": 0.699999988079071,
-                        "filterRadius": 1.100000023841858,
-                        "levels": 5
-                    },
-                    "toneMapping": {
-                        "mode": "Neutral"
                     },
                     "falcor": {
                         "toneMapper": {
@@ -671,8 +345,7 @@
                             "colorScaleScalar": 0.0,
                             "colorPowerScalar": 0.0
                         }
-                    },
-                    "showAnalyticLights": false
+                    }
                 }
             },
             "gdMlt": {
@@ -683,25 +356,6 @@
                     "bloom": true
                 },
                 "passes": {
-                    "pathTracer": {
-                        "maxBounces": 8
-                    },
-                    "bdpt": {
-                        "maxPathLength": 8,
-                        "lightTracing": true
-                    },
-                    "photonMapping": {
-                        "maxPathLength": 8,
-                        "photonsPerFrame": 65536,
-                        "gatherRadius": 0.009999999776482582
-                    },
-                    "pathReuse": {
-                        "maxBounces": 6,
-                        "lightSamples": 1,
-                        "grouping": "NRooks",
-                        "reusePaths": true,
-                        "shiftGroups": true
-                    },
                     "gdMlt": {
                         "maxPathLength": 8,
                         "chainCount": 4096,
@@ -717,40 +371,6 @@
                         "solverIterations": 128,
                         "irlsIterations": 4,
                         "irlsEpsilon": 0.0010000000474974513
-                    },
-                    "controlVariates": {
-                        "mode": "GradientDomain",
-                        "reconstruction": "Weighted",
-                        "maxBounces": 6,
-                        "samplesPerFrame": 4,
-                        "iterations": 100,
-                        "seed": 1,
-                        "controlSamples": 256,
-                        "varianceEpsilon": 0.009999999776482582,
-                        "poissonAlpha": 0.20000000298023224,
-                        "prefilter": true
-                    },
-                    "exposure": {
-                        "mode": "Manual",
-                        "ev100": -0.2630344033241272,
-                        "exposureCompensation": 0.0,
-                        "automatic": {
-                            "minEv100": -6.0,
-                            "maxEv100": 20.0,
-                            "brightAdaptationSpeed": 3.0,
-                            "darkAdaptationSpeed": 1.0,
-                            "lowPercentile": 0.019999999552965164,
-                            "highPercentile": 0.9800000190734863
-                        }
-                    },
-                    "bloom": {
-                        "intensity": 0.020999999716877937,
-                        "scatter": 0.699999988079071,
-                        "filterRadius": 1.100000023841858,
-                        "levels": 5
-                    },
-                    "toneMapping": {
-                        "mode": "Neutral"
                     },
                     "falcor": {
                         "toneMapper": {
@@ -800,8 +420,7 @@
                             "colorScaleScalar": 0.0,
                             "colorPowerScalar": 0.0
                         }
-                    },
-                    "showAnalyticLights": false
+                    }
                 }
             },
             "imageSpaceControlVariates": {
@@ -812,41 +431,6 @@
                     "bloom": true
                 },
                 "passes": {
-                    "pathTracer": {
-                        "maxBounces": 8
-                    },
-                    "bdpt": {
-                        "maxPathLength": 8,
-                        "lightTracing": true
-                    },
-                    "photonMapping": {
-                        "maxPathLength": 8,
-                        "photonsPerFrame": 65536,
-                        "gatherRadius": 0.009999999776482582
-                    },
-                    "pathReuse": {
-                        "maxBounces": 6,
-                        "lightSamples": 1,
-                        "grouping": "NRooks",
-                        "reusePaths": true,
-                        "shiftGroups": true
-                    },
-                    "gdMlt": {
-                        "maxPathLength": 8,
-                        "chainCount": 4096,
-                        "bootstrapSamples": 65536,
-                        "mutationsPerFrame": 16,
-                        "seed": 1,
-                        "separateDirect": true,
-                        "largeStepProbability": 0.30000001192092896,
-                        "minStep": 0.0009765625,
-                        "maxStep": 0.0625,
-                        "alpha": 0.20000000298023224,
-                        "reconstruction": "L1",
-                        "solverIterations": 128,
-                        "irlsIterations": 4,
-                        "irlsEpsilon": 0.0010000000474974513
-                    },
                     "controlVariates": {
                         "mode": "GradientDomain",
                         "reconstruction": "Weighted",
@@ -858,28 +442,6 @@
                         "varianceEpsilon": 0.009999999776482582,
                         "poissonAlpha": 0.20000000298023224,
                         "prefilter": true
-                    },
-                    "exposure": {
-                        "mode": "Manual",
-                        "ev100": -0.2630344033241272,
-                        "exposureCompensation": 0.0,
-                        "automatic": {
-                            "minEv100": -6.0,
-                            "maxEv100": 20.0,
-                            "brightAdaptationSpeed": 3.0,
-                            "darkAdaptationSpeed": 1.0,
-                            "lowPercentile": 0.019999999552965164,
-                            "highPercentile": 0.9800000190734863
-                        }
-                    },
-                    "bloom": {
-                        "intensity": 0.020999999716877937,
-                        "scatter": 0.699999988079071,
-                        "filterRadius": 1.100000023841858,
-                        "levels": 5
-                    },
-                    "toneMapping": {
-                        "mode": "Neutral"
                     },
                     "falcor": {
                         "toneMapper": {
@@ -929,8 +491,51 @@
                             "colorScaleScalar": 0.0,
                             "colorPowerScalar": 0.0
                         }
+                    }
+                }
+            },
+            "pssMlt": {
+                "parameters": {
+                    "accumulate": true,
+                    "hdr": true,
+                    "postProcess": "RenderLab",
+                    "bloom": true
+                },
+                "passes": {
+                    "pssMlt": {
+                        "maxBounces": 8,
+                        "chainCount": 4096,
+                        "bootstrapSamples": 65536,
+                        "mutationsPerFrame": 16,
+                        "seed": 1,
+                        "useRussianRoulette": true,
+                        "largeStepProbability": 0.30000001192092896,
+                        "minStep": 0.0009765625,
+                        "maxStep": 0.015625,
+                        "combineLargeSteps": true
                     },
-                    "showAnalyticLights": false
+                    "exposure": {
+                        "mode": "Manual",
+                        "ev100": -0.2630344033241272,
+                        "exposureCompensation": 0.0,
+                        "automatic": {
+                            "minEv100": -6.0,
+                            "maxEv100": 20.0,
+                            "brightAdaptationSpeed": 3.0,
+                            "darkAdaptationSpeed": 1.0,
+                            "lowPercentile": 0.019999999552965164,
+                            "highPercentile": 0.9800000190734863
+                        }
+                    },
+                    "bloom": {
+                        "intensity": 0.020999999716877937,
+                        "scatter": 0.699999988079071,
+                        "filterRadius": 1.100000023841858,
+                        "levels": 5
+                    },
+                    "toneMapping": {
+                        "mode": "Neutral"
+                    }
                 }
             }
         }

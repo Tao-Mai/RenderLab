@@ -42,6 +42,7 @@ git submodule update --init --recursive
 - [path_reuse](src/algorithms/path_reuse/)：Path Reuse。
 - [gdmlt](src/algorithms/gdmlt/)：Gradient-Domain MLT。
 - [control_variates](src/algorithms/control_variates/)：Image-space Control Variates。
+- [pssmlt](src/algorithms/pssmlt/)：Primary Sample Space MLT，Kelemen 大小步扰动与独立大步 MIS。
 - [shared](src/algorithms/shared/)：算法共用的组图函数与 Slang 辅助函数。
 
 通用 RenderGraph、GPU 资源、场景与材质 shader、VBuffer、累积和后处理位于 [src/render](src/render/)。算法目录不单独设置 CMakeLists.txt，新增 C++ 源文件统一登记到根构建文件的算法列表，Slang 文件由公共构建步骤收集。

@@ -2,31 +2,22 @@
 
 #include "render/RhiUtils.h"
 
-GpuMesh::GpuMesh(
-    rhi::IDevice& device, rhi::ICommandEncoder& commands, const MeshGeometry& geometry,
-    std::span<const MeshAsset::Submesh> submeshes
-) : vertexTotal(static_cast<uint32_t>(geometry.vertices.size())),
+GpuMesh::GpuMesh(rhi::IDevice& device, rhi::ICommandEncoder& commands, const MeshGeometry& geometry) :
+    vertexTotal(static_cast<uint32_t>(geometry.vertices.size())),
     indexTotal(static_cast<uint32_t>(geometry.indices.size()))
 {
-    const auto kBufferUsage = 
-        rhi::BufferUsage::CopySource | 
-        rhi::BufferUsage::CopyDestination |
-        rhi::BufferUsage::AccelerationStructureBuildInput | 
-        rhi::BufferUsage::ShaderResource;
+    const auto sharedUsage = rhi::BufferUsage::CopySource | rhi::BufferUsage::CopyDestination |
+        rhi::BufferUsage::AccelerationStructureBuildInput | rhi::BufferUsage::ShaderResource;
 
-    rhi::BufferDesc desc;
+    rhi::BufferDesc vertexDesc;
+    vertexDesc.size  = sizeof(Vertex) * geometry.vertices.size();
+    vertexDesc.usage = rhi::BufferUsage::VertexBuffer | sharedUsage;
+    rhiCheck(device.createBuffer(vertexDesc, nullptr, vertexBuffer.writeRef()));
+    rhiCheck(commands.uploadBufferData(vertexBuffer, 0, vertexDesc.size, geometry.vertices.data()));
 
-    // Vertex Buffer
-    desc.size  = sizeof(Vertex) * geometry.vertices.size();
-    desc.usage = rhi::BufferUsage::VertexBuffer | kBufferUsage;
-    
-    rhiCheck(device.createBuffer(desc, nullptr, vertexBuffer.writeRef()));
-    rhiCheck(commands.uploadBufferData(vertexBuffer, 0, desc.size, geometry.vertices.data()));
-
-    // Index Buffer
-    desc.size  = sizeof(uint32_t) * geometry.indices.size();
-    desc.usage = rhi::BufferUsage::IndexBuffer | kBufferUsage;
-    
-    rhiCheck(device.createBuffer(desc, nullptr, indexBuffer.writeRef()));
-    rhiCheck(commands.uploadBufferData(indexBuffer, 0, desc.size, geometry.indices.data()));
+    rhi::BufferDesc indexDesc;
+    indexDesc.size  = sizeof(uint32_t) * geometry.indices.size();
+    indexDesc.usage = rhi::BufferUsage::IndexBuffer | sharedUsage;
+    rhiCheck(device.createBuffer(indexDesc, nullptr, indexBuffer.writeRef()));
+    rhiCheck(commands.uploadBufferData(indexBuffer, 0, indexDesc.size, geometry.indices.data()));
 }

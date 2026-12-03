@@ -50,28 +50,27 @@ bool changesVisibilityOrEmission(const MaterialTable& previous, const MaterialTa
 }
 }  // namespace
 
-ImageSpaceControlVariatesPass::ImageSpaceControlVariatesPass(rhi::ComPtr<rhi::IDevice> device, bool accumulate) :
+ImageSpaceControlVariatesPass::ImageSpaceControlVariatesPass(rhi::ComPtr<rhi::IDevice> targetDevice, bool accumulate) :
     RenderPass(
-        std::move(device),
+        std::move(targetDevice),
         {
             .type     = kType,
             .settings = pass_settings::bind<
                 &ImageSpaceControlVariatesPass::settings,
-                &RenderPassOptions::controlVariates,
                 &ImageSpaceControlVariatesPass::drawSettings,
-                &ImageSpaceControlVariatesPass::onSettingsChanged>(),
+                &ImageSpaceControlVariatesPass::onSettingsChanged>("controlVariates"),
         }
     ),
     sampleProgram(
-        *mpDevice,
+        *device,
         {.source = "algorithms/control_variates/shaders/sample.slang", .validateLayout = validateSampleLayout},
         {{"SAMPLE_GENERATOR_TYPE", "1"}}
     ),
-    initializeProgram(*mpDevice, {.source = "algorithms/control_variates/shaders/initialize.slang"}),
-    iterateProgram(*mpDevice, {.source = "algorithms/control_variates/shaders/iterate.slang"}),
-    poissonProgram(*mpDevice, {.source = "algorithms/control_variates/shaders/poisson.slang"}),
-    resolveProgram(*mpDevice, {.source = "algorithms/control_variates/shaders/resolve.slang"}),
-    rerenderProgram(*mpDevice, {.source = "algorithms/control_variates/shaders/rerender.slang"}),
+    initializeProgram(*device, {.source = "algorithms/control_variates/shaders/initialize.slang"}),
+    iterateProgram(*device, {.source = "algorithms/control_variates/shaders/iterate.slang"}),
+    poissonProgram(*device, {.source = "algorithms/control_variates/shaders/poisson.slang"}),
+    resolveProgram(*device, {.source = "algorithms/control_variates/shaders/resolve.slang"}),
+    rerenderProgram(*device, {.source = "algorithms/control_variates/shaders/rerender.slang"}),
     accumulate(accumulate)
 {
 }
@@ -112,14 +111,14 @@ RenderPassReflection ImageSpaceControlVariatesPass::reflect(const ResourceCache:
 
 void ImageSpaceControlVariatesPass::compile(RenderContext*, const CompileData&)
 {
-    requireRayQuery(*mpDevice);
-    requireStorageFormat(*mpDevice, kFormat, true);
+    requireRayQuery(*device);
+    requireStorageFormat(*device, kFormat, true);
     resetHistory();
 }
 
-void ImageSpaceControlVariatesPass::setScene(GpuScene* scene)
+void ImageSpaceControlVariatesPass::setScene(GpuScene* nextScene)
 {
-    mpScene = scene;
+    scene = nextScene;
     resetHistory();
 }
 
@@ -127,7 +126,7 @@ void ImageSpaceControlVariatesPass::onSceneUpdates(RenderContext*, SceneUpdateFl
 {
     if (settings.mode == ControlVariatesMode::ReRendering && updates == SceneUpdateFlags::Materials &&
         controlMaterials && controlSampleCount >= settings.controlSamples &&
-        !changesVisibilityOrEmission(*controlMaterials, mpScene->getMaterialTable()))
+        !changesVisibilityOrEmission(*controlMaterials, scene->getMaterialTable()))
     {
         sampleCount     = 0;
         frameIndex      = 0;
@@ -142,23 +141,23 @@ void ImageSpaceControlVariatesPass::sample(
     RenderContext* context, const RenderData& data, uint32_t mode, uint32_t count
 )
 {
-    auto*          tlas    = mpScene->prepareRayTracing(*context->commands);
+    auto*          tlas    = scene->prepareRayTracing(*context->commands);
     const auto     dims    = data.getDefaultTextureDims();
     const bool     capture = mode == kCaptureMode;
     const uint32_t index   = capture ? controlSampleCount : sampleCount;
     const uint32_t seed    = settings.seed + (capture ? kControlSeedOffset : 0u) +
         (!accumulate && !capture ? frameIndex * settings.samplesPerFrame : 0u);
 
-    sampleProgram.addDefines(mpScene->getLightingDefines());
+    sampleProgram.addDefines(scene->getLightingDefines());
     sampleProgram.dispatch(
         *context,
-        *mpScene,
+        *scene,
         tlas,
         dims,
         [&](ShaderBinder& var)
         {
-            const auto& reference = controlMaterials ? *controlMaterials : mpScene->getMaterialTable();
-            reference.bind(var.object(), var["controlMaterials"].cursor());
+            const auto& reference = controlMaterials ? *controlMaterials : scene->getMaterialTable();
+            reference.bind(var.object(), var["controlMaterials"]);
 
             const auto params     = var["params"];
             params["frameDim"]    = dims;
@@ -290,7 +289,7 @@ void ImageSpaceControlVariatesPass::execute(RenderContext* context, const Render
     if (settings.mode == ControlVariatesMode::ReRendering && !editedMaterials)
     {
         if (!controlMaterials)
-            controlMaterials = mpScene->getMaterialTable().snapshot();
+            controlMaterials = scene->getMaterialTable().snapshot();
         if (controlSampleCount < settings.controlSamples)
             sample(
                 context,

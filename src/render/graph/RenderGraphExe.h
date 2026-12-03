@@ -12,16 +12,14 @@ class RenderGraphExe
 {
 public:
     void execute(RenderContext* context, RenderData::Dictionary& dictionary, glm::uvec2 defaultTexDims);
-    void renderUI(
-        const PassEditorContext& context, Gui::Widgets& widgets, RenderPassOptions& options
-    );
-    [[nodiscard]] rhi::ComPtr<rhi::IResource> getResource(const std::string& name) const;
+    void renderUI(const PassEditorContext& context, Gui::Widgets& widgets, RenderPassOptions& options);
+
+    [[nodiscard]] rhi::ComPtr<rhi::IResource> getResource(std::string_view name) const;
     [[nodiscard]] rhi::ComPtr<rhi::IResource> getOutput(size_t index) const
     {
         return rhi::ComPtr<rhi::IResource>{resources.resource(outputs[index])};
     }
     [[nodiscard]] uint32_t getMaxFramesInFlight() const { return maxFramesInFlight; }
-    void setInput(const std::string& name, rhi::IResource* resource);
 
 private:
     friend class RenderGraphCompiler;
@@ -32,8 +30,8 @@ private:
         ResourceCache::Ports        ports;
     };
 
-    std::vector<Pass> passes;
+    std::vector<Pass>   passes;
     std::vector<size_t> outputs;
-    ResourceCache resources;
-    uint32_t maxFramesInFlight = kMaxFramesInFlight;
+    ResourceCache       resources;
+    uint32_t            maxFramesInFlight = kMaxFramesInFlight;
 };

@@ -26,30 +26,29 @@ void validateMutateLayout(rhi::IShaderProgram& program)
 ShaderDefines baseDefines() { return {{"SAMPLE_GENERATOR_TYPE", "1"}}; }
 }  // namespace
 
-GdMltPass::GdMltPass(rhi::ComPtr<rhi::IDevice> device, bool accumulate) :
+GdMltPass::GdMltPass(rhi::ComPtr<rhi::IDevice> targetDevice, bool accumulate) :
     RenderPass(
-        std::move(device),
+        std::move(targetDevice),
         {
-            .type     = kType,
-            .settings = pass_settings::bind<
-                &GdMltPass::settings,
-                &RenderPassOptions::gdMlt,
-                &GdMltPass::drawSettings,
-                &GdMltPass::onSettingsChanged>(),
+            .type = kType,
+            .settings =
+                pass_settings::bind<&GdMltPass::settings, &GdMltPass::drawSettings, &GdMltPass::onSettingsChanged>(
+                    "gdMlt"
+                ),
         },
         1
     ),
-    bootstrapProgram(*mpDevice, {.source = "algorithms/gdmlt/shaders/bootstrap.slang"}, baseDefines()),
-    scanProgram(*mpDevice, {.source = "algorithms/gdmlt/shaders/scan.slang"}),
-    initializeProgram(*mpDevice, {.source = "algorithms/gdmlt/shaders/initialize.slang"}, baseDefines()),
+    bootstrapProgram(*device, {.source = "algorithms/gdmlt/shaders/bootstrap.slang"}, baseDefines()),
+    scanProgram(*device, {.source = "algorithms/gdmlt/shaders/scan.slang"}),
+    initializeProgram(*device, {.source = "algorithms/gdmlt/shaders/initialize.slang"}, baseDefines()),
     mutateProgram(
-        *mpDevice,
+        *device,
         {.source = "algorithms/gdmlt/shaders/mutate.slang", .validateLayout = validateMutateLayout},
         baseDefines()
     ),
-    directProgram(*mpDevice, {.source = "algorithms/gdmlt/shaders/direct.slang"}, baseDefines()),
-    resolveProgram(*mpDevice, {.source = "algorithms/gdmlt/shaders/resolve.slang"}),
-    normalizeProgram(*mpDevice, {.source = "algorithms/gdmlt/shaders/normalize.slang"}),
+    directProgram(*device, {.source = "algorithms/gdmlt/shaders/direct.slang"}, baseDefines()),
+    resolveProgram(*device, {.source = "algorithms/gdmlt/shaders/resolve.slang"}),
+    normalizeProgram(*device, {.source = "algorithms/gdmlt/shaders/normalize.slang"}),
     accumulate(accumulate)
 {
 }
@@ -100,14 +99,14 @@ RenderPassReflection GdMltPass::reflect(const ResourceCache::DefaultProperties& 
 void GdMltPass::compile(RenderContext*, const CompileData&)
 {
     settings.validate();
-    requireRayQuery(*mpDevice);
-    requireStorageFormat(*mpDevice, kFormat);
+    requireRayQuery(*device);
+    requireStorageFormat(*device, kFormat);
     frameIndex = 0;
 }
 
-void GdMltPass::setScene(GpuScene* scene)
+void GdMltPass::setScene(GpuScene* nextScene)
 {
-    mpScene    = scene;
+    scene      = nextScene;
     frameIndex = 0;
 }
 
@@ -134,7 +133,7 @@ void GdMltPass::bootstrap(RenderContext* context, const RenderData& data, rhi::I
 {
     bootstrapProgram.dispatch(
         *context,
-        *mpScene,
+        *scene,
         tlas,
         {settings.bootstrapSamples, 1, 1},
         [&](ShaderBinder& var)
@@ -163,7 +162,7 @@ void GdMltPass::bootstrap(RenderContext* context, const RenderData& data, rhi::I
 
     initializeProgram.dispatch(
         *context,
-        *mpScene,
+        *scene,
         tlas,
         {settings.chainCount, 1, 1},
         [&](ShaderBinder& var)
@@ -182,12 +181,12 @@ void GdMltPass::execute(RenderContext* context, const RenderData& data)
     if (!prepareSceneOrClear(*context, data, {"primal", "gradientX", "gradientY", "sampleDensity", "direct"}))
         return;
 
-    const auto lightingDefines = mpScene->getLightingDefines();
+    const auto lightingDefines = scene->getLightingDefines();
     for (auto* program : {&bootstrapProgram, &initializeProgram, &mutateProgram, &directProgram})
         program->addDefines(lightingDefines);
 
     auto& commands = *context->commands;
-    auto* tlas     = mpScene->prepareRayTracing(commands);
+    auto* tlas     = scene->prepareRayTracing(commands);
     if (frameIndex == 0)
         bootstrap(context, data, tlas);
     if (frameIndex == 0 || !accumulate)
@@ -197,7 +196,7 @@ void GdMltPass::execute(RenderContext* context, const RenderData& data)
     const auto dims = data.getDefaultTextureDims();
     directProgram.dispatch(
         *context,
-        *mpScene,
+        *scene,
         tlas,
         dims,
         [&](ShaderBinder& var)
@@ -210,7 +209,7 @@ void GdMltPass::execute(RenderContext* context, const RenderData& data)
 
     mutateProgram.dispatch(
         *context,
-        *mpScene,
+        *scene,
         tlas,
         {settings.chainCount, 1, 1},
         [&](ShaderBinder& var)

@@ -1,10 +1,12 @@
 # 后处理
 
 在 `Post process` 下拉框选择 `RenderLab` 或 `Falcor`。各渲染图的用户配置保存在
-`renderer.graphs` 下的 `minimal`、`restir`、`bdpt`、`photonMapping` 与 `pathReuse`，各自包含 `parameters`（流程选择）和 `passes`（Pass 参数）。
+`renderer.graphs` 下各算法的配置包含 `parameters`（流程选择）和 `passes`（按需保存的 Pass 参数覆盖）。
 两套后处理流程都由当前 graph 的 `Enable HDR` 控制。 [应用配置](../config/config.json)
-每个 graph 的默认配置集中在 [Config.h](../src/core/Config.h) 的 `kDefaultRenderGraphConfigurations`；
-Pass 参数属于各自 graph 的配置；仅提供 Graph 重置，恢复当前 graph 包含 Pass 参数在内的整套默认配置，不影响其他 graph。
+Graph 流程默认值由 [Config.h](../src/core/Config.h) 的 `RenderGraphSettings` 定义；各 Pass 的默认值只在自己的 Settings 类型中定义。
+`passes` 是按设置绑定名称索引的覆盖表。没有覆盖项时使用该 Pass 的默认值；存在覆盖项时，其字段必须完整，错误字段不会被忽略。
+编辑器只保存实际编辑的 Pass，恢复 Pass 默认值会移除相应覆盖项，不会为未使用的算法生成配置。
+各 graph 的覆盖表独立保存；切换后处理时保留已编辑的设置，便于切回后恢复。Graph 重置恢复流程默认值并清空当前 graph 的覆盖表，不影响其他 graph。
 后处理读取场景的线性 HDR 颜色，编辑器 UI 在后处理之后绘制。
 
 ## Falcor 流程

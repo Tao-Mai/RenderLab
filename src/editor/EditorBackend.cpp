@@ -8,6 +8,7 @@
 #include <string>
 #include "render/RenderContext.h"
 #include "render/RhiUtils.h"
+#include "render/resources/ShaderManager.h"
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
 #endif

@@ -3,6 +3,7 @@
 #include <slang-rhi.h>
 
 #include <compare>
+#include <filesystem>
 #include <functional>
 #include <map>
 #include <optional>
@@ -57,6 +58,22 @@ private:
         rhi::ComPtr<rhi::IShaderProgram> shader;
         rhi::ComPtr<ISlangBlob>          module;
     };
+
+    [[nodiscard]] slang::IModule* loadCachedModule(
+        slang::ISession&             session,
+        const ProgramKey&            key,
+        const std::filesystem::path& cacheFile,
+        const std::string&           filename,
+        bool                         sourceExists,
+        rhi::ComPtr<ISlangBlob>&     outBlob
+    ) const;
+    void saveModuleCache(
+        const std::filesystem::path&    cacheFile,
+        const ProgramKey&               key,
+        slang::IModule&                 module,
+        const std::vector<std::string>& entryKeys,
+        rhi::ComPtr<ISlangBlob>&        outBlob
+    ) const;
 
     rhi::IDevice*                              device = nullptr;
     std::map<ProgramKey, std::vector<Variant>> variants;

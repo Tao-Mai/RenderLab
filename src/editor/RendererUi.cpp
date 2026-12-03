@@ -11,13 +11,12 @@ void Renderer::renderUI(const PassEditorContext& input)
     Gui::Widgets widgets(ctx.config.editor.uiExpanded);
     widgets.dropdown(
         "Render graph", settings.graph,
-        {"Minimal", "ReSTIR", "BDPT", "Photon Mapping", "Path Reuse", "Gradient-Domain MLT", "Image-Space Control Variates"}
+        {"Minimal", "ReSTIR", "BDPT", "Photon Mapping", "Path Reuse", "Gradient-Domain MLT", "Image-Space Control Variates", "PSSMLT"}
     );
 
     auto& configuration = settings.graphs.get(settings.graph);
-    const auto& defaults = kDefaultRenderGraphConfigurations.get(settings.graph);
     if (widgets.resetHeader("Graph"))
-        configuration = defaults;
+        configuration = {};
 
     widgets.checkbox("Enable accumulation", configuration.parameters.accumulate);
     widgets.checkbox("Enable HDR", configuration.parameters.hdr);
@@ -26,5 +25,5 @@ void Renderer::renderUI(const PassEditorContext& input)
 
     // The selected graph is built on the next render; do not edit it through the previous graph's passes.
     if (settings.graph == appliedGraphType)
-        mpRenderGraph->renderUI(input, widgets, configuration.passes);
+        renderGraph->renderUI(input, widgets, configuration.passes);
 }

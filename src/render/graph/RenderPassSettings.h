@@ -10,17 +10,19 @@
 
 namespace pass_settings
 {
-template <auto Member, auto Option, auto Draw, auto OnUpdate = nullptr>
-constexpr RenderPass::SettingsBinding bind()
+template <auto Member, auto Draw, auto OnUpdate = nullptr>
+constexpr RenderPass::SettingsBinding bind(std::string_view key)
 {
-    return []<class Pass, class Settings>(Settings Pass::*) -> RenderPass::SettingsBinding
+    return [key]<class Pass, class Settings>(Settings Pass::*) -> RenderPass::SettingsBinding
     {
         return {
-            .apply = [](RenderPass& pass, const RenderPassOptions& options)
+            .key = key,
+            .apply =
+                [](RenderPass& pass, const RenderPassOptions& options)
             {
                 auto& typed = static_cast<Pass&>(pass);
-                auto& current = typed.*Member;
-                const auto& next = options.*Option;
+                auto&      current = typed.*Member;
+                const auto next    = options.get<Settings>(pass.getSettingsBinding().key);
                 if (current == next)
                     return;
 
@@ -38,15 +40,16 @@ constexpr RenderPass::SettingsBinding bind()
                         typed.*OnUpdate = true;
                 }
             },
-            .drawEditor = [](
-                const RenderPass& pass, const PassEditorContext& context, Gui::Widgets& widgets,
-                RenderPassOptions& options
-            )
+            .drawEditor =
+                [](const RenderPass&        pass,
+                   const PassEditorContext& context,
+                   Gui::Widgets&            widgets,
+                   RenderPassOptions&       options)
             {
-                auto& current = options.*Option;
-                auto edited = current;
+                const auto key    = pass.getSettingsBinding().key;
+                auto       edited = options.get<Settings>(key);
                 if (Draw(widgets, edited, static_cast<const Pass&>(pass), context))
-                    current = std::move(edited);
+                    options.set(key, edited);
             },
         };
     }(Member);

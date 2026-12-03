@@ -1,14 +1,12 @@
 #include "render/resources/EmissiveLights.h"
 
-#include <slang-rhi/shader-cursor.h>
-#include "render/DispatchGroups.h"
 #include "render/GpuScene.h"
 #include "render/RhiUtils.h"
 #include "render/resources/MaterialTable.h"
 #include "render/resources/SceneLightConstants.h"
-#include "render/resources/ShaderManager.h"
 
 #include <algorithm>
+#include <utility>
 #include <vector>
 
 namespace
@@ -25,25 +23,46 @@ static_assert(sizeof(BuildParameters) == 16);
 
 void EmissiveLights::init(rhi::IDevice& device)
 {
+    buildProgram.emplace(
+        device,
+        ComputeProgram::Desc{
+            .source = "Scene/Lights/BuildTriangleList.cs.slang",
+            .entry  = "buildTriangleList",
+        }
+    );
     rhiCheck(device.createBuffer(
-        {.size = sizeof(uint32_t),
+        {.size  = sizeof(uint32_t),
          .usage = rhi::BufferUsage::ShaderResource | rhi::BufferUsage::CopyDestination},
         nullptr,
         instanceOffsets.writeRef()
     ));
     rhiCheck(device.createBuffer(
-        {.size = kEmissiveTriangleStride,
+        {.size  = kEmissiveTriangleStride,
          .usage = rhi::BufferUsage::ShaderResource | rhi::BufferUsage::UnorderedAccess},
         nullptr,
         triangles.writeRef()
     ));
 }
 
+void EmissiveLights::reset()
+{
+    triangleCount = 0;
+    dirty         = true;
+}
+
+void EmissiveLights::shutdown() noexcept
+{
+    reset();
+    buildProgram.reset();
+    instanceOffsets.setNull();
+    triangles.setNull();
+}
+
 void EmissiveLights::prepare(
     rhi::IDevice&                device,
     rhi::ICommandEncoder&        commands,
     ShaderManager&               shaders,
-    const GpuScene&              scene,
+    GpuScene&                    scene,
     rhi::IAccelerationStructure* tlas,
     std::span<const GpuDraw>     draws,
     const MaterialTable&         materials
@@ -62,7 +81,7 @@ void EmissiveLights::prepare(
             continue;
 
         const uint32_t count = draw.indexCount / 3;
-        offsets[index] = triangleCount;
+        offsets[index]       = triangleCount;
         emissiveMeshes.push_back({
             .materialID     = draw.materialIndex,
             .instanceID     = index,
@@ -72,15 +91,7 @@ void EmissiveLights::prepare(
         triangleCount += count;
     }
 
-    const auto readUsage = rhi::BufferUsage::ShaderResource | rhi::BufferUsage::CopyDestination;
-    if (instanceOffsets)
-        ensureBufferCapacity(device, instanceOffsets, offsets.size() * sizeof(uint32_t));
-    else
-        rhiCheck(device.createBuffer(
-            {.size = offsets.size() * sizeof(uint32_t), .usage = readUsage}, nullptr, instanceOffsets.writeRef()
-        ));
-    rhiCheck(commands.uploadBufferData(instanceOffsets, 0, offsets.size() * sizeof(uint32_t), offsets.data()));
-
+    uploadBuffer(device, commands, instanceOffsets, std::as_bytes(std::span{offsets}));
     dirty = false;
     if (triangleCount == 0)
         return;
@@ -94,36 +105,29 @@ void EmissiveLights::prepare(
         builtTriangles.writeRef()
     ));
 
-    if (!buildPipeline)
-        rhiCheck(device.createComputePipeline(
-            {.program = shaders.getProgram("Scene/Lights/BuildTriangleList.cs.slang", {"buildTriangleList"})},
-            buildPipeline.writeRef()
-        ));
-
-    auto* pass = commands.beginComputePass();
-    CHECK(pass);
+    RenderContext context{.commands = &commands, .shaderManager = &shaders};
     for (const auto& mesh : emissiveMeshes)
     {
-        auto* rootObject = pass->bindPipeline(buildPipeline);
-        CHECK(rootObject);
-        scene.bindSceneData(*rootObject, tlas);
-
-        const rhi::ShaderCursor root(rootObject);
-        rhiCheck(root["gTriangleData"].setBinding(builtTriangles));
-        rhiCheck(root["CB"].getDereferenced().setData(mesh));
-
-        const auto groups = dispatchGroups(buildPipeline, {mesh.triangleCount, 1, 1});
-        pass->dispatchCompute(groups.width, groups.height, groups.depth);
+        buildProgram->dispatch(
+            context,
+            scene,
+            tlas,
+            {mesh.triangleCount, 1, 1},
+            [&](ShaderBinder& var)
+            {
+                var["gTriangleData"] = builtTriangles.get();
+                var["CB"]            = mesh;
+            }
+        );
     }
-    pass->end();
     commands.globalBarrier();
 
     triangles = std::move(builtTriangles);
 }
 
-void EmissiveLights::bind(const rhi::ShaderCursor& cursor) const
+void EmissiveLights::bind(const ShaderBinder::Field& field) const
 {
-    rhiCheck(cursor["triangleCount"].setData(triangleCount));
-    rhiCheck(cursor["perMeshInstanceOffset"].setBinding(instanceOffsets));
-    rhiCheck(cursor["triangleData"].setBinding(triangles));
+    field["triangleCount"]         = triangleCount;
+    field["perMeshInstanceOffset"] = instanceOffsets.get();
+    field["triangleData"]          = triangles.get();
 }

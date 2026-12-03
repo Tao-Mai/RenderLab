@@ -122,5 +122,13 @@ const RayTracingProgram::Version& RayTracingProgram::getActiveVersion(ShaderMana
 
 void RayTracingProgram::submit(RenderContext& context, GpuScene& scene, const Version& version, rhi::Extent3D extent)
 {
-    scene.raytrace(*context.commands, *version.pipeline, *version.shaderTable, *version.shaderObject, extent);
+    auto& commands = *context.commands;
+    auto* tlas     = scene.prepareRayTracing(commands);
+    scene.bindSceneData(*version.shaderObject, tlas);
+
+    auto* pass = commands.beginRayTracingPass();
+    CHECK(pass);
+    pass->bindPipeline(version.pipeline.get(), version.shaderTable.get(), version.shaderObject.get());
+    pass->dispatchRays(0, extent.width, extent.height, extent.depth);
+    pass->end();
 }

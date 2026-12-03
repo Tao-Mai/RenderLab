@@ -1,7 +1,8 @@
 #include "render/impl/passes/accumulate/AccumulatePass.h"
 
-#include "render/DispatchGroups.h"
+#include "render/RhiUtils.h"
 #include "render/graph/RenderPassStandardFlags.h"
+#include "render/resources/ShaderManager.h"
 
 #include <slang-rhi/shader-cursor.h>
 #include <format>
@@ -57,12 +58,12 @@ AccumulatePass::AccumulatePass(rhi::ComPtr<rhi::IDevice> device) :
 void AccumulatePass::compile(RenderContext* context, const CompileData&)
 {
     rhi::FormatSupport support;
-    rhiCheck(mpDevice->getFormatSupport(kOutputFormat, &support));
+    rhiCheck(device->getFormatSupport(kOutputFormat, &support));
     CHECK(rhi::is_set(support, rhi::FormatSupport::ShaderUavLoad) &&
               rhi::is_set(support, rhi::FormatSupport::ShaderUavStore),
           "AccumulatePass requires RGBA32Float storage reads and writes");
 
-    rhiCheck(mpDevice->createComputePipeline(
+    rhiCheck(device->createComputePipeline(
         {.program = context->shaderManager->getProgram(kShaderFile, {"computeMain"})}, pipeline.writeRef()
     ));
     sampleCount = 0;

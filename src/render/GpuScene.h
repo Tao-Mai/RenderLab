@@ -10,7 +10,6 @@
 #include "render/resources/ShaderManager.h"
 #include "scene/Scene.h"
 
-#include <cstddef>
 #include <cstdint>
 #include <glm/vec2.hpp>
 #include <optional>
@@ -22,7 +21,6 @@ struct GpuEnvironmentMap;
 class AssetManager;
 class GpuMesh;
 class RenderResourceManager;
-class ShaderManager;
 
 enum class SceneUpdateFlags : uint32_t
 {
@@ -50,49 +48,46 @@ struct GpuDraw
     uint32_t         firstIndex;
     uint32_t         indexCount;
     uint32_t         materialIndex;
-    bool             isOpaque; // Alpha mode, independent of BSDF transmission.
+    bool             isOpaque;  // Alpha mode, independent of BSDF transmission.
 };
 
 class GpuScene : private NonCopyable
 {
 public:
-    void init(
-        rhi::IDevice&          device,
-        const AssetManager&    assets,
-        RenderResourceManager& resources,
-        ShaderManager&         shaders
-    );
-    SceneUpdateFlags update(
-        const Scene& source, uint64_t sceneGeneration, glm::uvec2 extent, rhi::ICommandEncoder& commands
-    );
-
-    void bindSceneData(rhi::IShaderObject& object, rhi::IAccelerationStructure* tlas) const;
-    // Record before opening a pass that traces rays.
-    [[nodiscard]] rhi::IAccelerationStructure* prepareRayTracing(rhi::ICommandEncoder& commands);
-    void prepareEmissiveLights(rhi::ICommandEncoder& commands);
-    void raytrace(
-        rhi::ICommandEncoder&     commands,
-        rhi::IRayTracingPipeline& pipeline,
-        rhi::IShaderTable&        shaderTable,
-        rhi::IShaderObject&       shaderObject,
-        rhi::Extent3D             extent
-    );
-
     struct BoundingSphere
     {
         glm::vec3 center{0.0f};
         float     radius = 0.0f;
     };
 
-    [[nodiscard]] uint64_t sceneGeneration() const { return generation; }
-    [[nodiscard]] const Aabb& getSceneBounds() const { return sceneBounds; }
-    [[nodiscard]] BoundingSphere getBoundingSphere() const;
-    [[nodiscard]] ShaderDefines  getLightingDefines() const;
-    [[nodiscard]] uint32_t analyticLightCount() const { return lightCount; }
-    [[nodiscard]] uint32_t localAnalyticLightCount() const;
-    [[nodiscard]] bool hasEnvironment() const { return environment != nullptr; }
-    [[nodiscard]] bool useAnalyticLights() const { return !analytic.data().empty(); }
-    [[nodiscard]] bool useEmissiveLights() const { return emissive.count() != 0; }
+    void init(
+        rhi::IDevice&          device,
+        const AssetManager&    assets,
+        RenderResourceManager& resources,
+        ShaderManager&         shaders
+    );
+    void reset();
+    void shutdown() noexcept;
+
+    SceneUpdateFlags update(
+        const Scene& source, uint64_t sceneGeneration, glm::uvec2 extent, rhi::ICommandEncoder& commands
+    );
+
+    void bindSceneData(rhi::IShaderObject& object, rhi::IAccelerationStructure* tlas) const;
+
+    // Record before opening a pass that traces rays.
+    [[nodiscard]] rhi::IAccelerationStructure* prepareRayTracing(rhi::ICommandEncoder& commands);
+    void                                       prepareEmissiveLights(rhi::ICommandEncoder& commands);
+
+    [[nodiscard]] uint64_t             sceneGeneration() const { return generation; }
+    [[nodiscard]] const Aabb&          getSceneBounds() const { return sceneBounds; }
+    [[nodiscard]] BoundingSphere       getBoundingSphere() const;
+    [[nodiscard]] ShaderDefines        getLightingDefines() const;
+    [[nodiscard]] uint32_t             analyticLightCount() const { return lightCount; }
+    [[nodiscard]] uint32_t             localAnalyticLightCount() const { return analytic.getLocalLightCount(); }
+    [[nodiscard]] bool                 hasEnvironment() const { return environment != nullptr; }
+    [[nodiscard]] bool                 useAnalyticLights() const { return !analytic.data().empty(); }
+    [[nodiscard]] bool                 useEmissiveLights() const { return emissive.count() != 0; }
     [[nodiscard]] const MaterialTable& getMaterialTable() const { return materialTable; }
 
 private:
@@ -103,16 +98,12 @@ private:
         uint32_t ibBaseOffset;
     };
 
+    void             clearSceneState();
     SceneUpdateFlags updateObjects(std::span<const Object> objects, rhi::ICommandEncoder& commands);
-    bool updateEnvironment(const Scene& source, rhi::ICommandEncoder& commands);
+    bool             updateEnvironment(const Scene& source, rhi::ICommandEncoder& commands);
     SceneUpdateFlags updateGlobals(const Camera& camera, glm::uvec2 extent);
-    void uploadGeometryBuffers(rhi::ICommandEncoder& commands);
-    void uploadInstanceData(rhi::ICommandEncoder& commands);
-    void uploadSceneBuffer(
-        rhi::ICommandEncoder&      commands,
-        rhi::ComPtr<rhi::IBuffer>& buffer,
-        std::span<const std::byte> bytes
-    );
+    void             uploadGeometryBuffers(rhi::ICommandEncoder& commands);
+    void             uploadInstanceData(rhi::ICommandEncoder& commands);
 
     rhi::IDevice*          device    = nullptr;
     const AssetManager*    assets    = nullptr;

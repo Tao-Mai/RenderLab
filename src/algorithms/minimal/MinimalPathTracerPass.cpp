@@ -32,9 +32,8 @@ MinimalPathTracerPass::MinimalPathTracerPass(rhi::ComPtr<rhi::IDevice> device) :
             .type     = kType,
             .settings = pass_settings::bind<
                 &MinimalPathTracerPass::settings,
-                &RenderPassOptions::pathTracer,
                 &MinimalPathTracerPass::drawSettings,
-                &MinimalPathTracerPass::optionsChanged>(),
+                &MinimalPathTracerPass::optionsChanged>("pathTracer"),
         }
     )
 {
@@ -64,15 +63,15 @@ RenderPassReflection MinimalPathTracerPass::reflect(const ResourceCache::Default
 
 void MinimalPathTracerPass::compile(RenderContext*, const CompileData&)
 {
-    requireStorageFormat(*mpDevice, kOutputFormat);
+    requireStorageFormat(*device, kOutputFormat);
 }
 
-void MinimalPathTracerPass::setScene(GpuScene* scene)
+void MinimalPathTracerPass::setScene(GpuScene* nextScene)
 {
     tracer.reset();
     sampleIndex = 0;
-    mpScene     = scene;
-    if (!mpScene)
+    scene       = nextScene;
+    if (!scene)
         return;
 
     RayTracingProgram::Desc desc{
@@ -82,7 +81,7 @@ void MinimalPathTracerPass::setScene(GpuScene* scene)
         .maxAttributeSizeInBytes = SceneAccelerationStructures::kTriangleAttributeSize,
         .validateLayout          = validateShaderLayout,
     };
-    tracer.emplace(*mpDevice, std::move(desc), ShaderDefines{{"SAMPLE_GENERATOR_TYPE", std::to_string(kUniformSampleGenerator)}});
+    tracer.emplace(*device, std::move(desc), ShaderDefines{{"SAMPLE_GENERATOR_TYPE", std::to_string(kUniformSampleGenerator)}});
 }
 
 void MinimalPathTracerPass::execute(RenderContext* context, const RenderData& renderData)
@@ -91,10 +90,10 @@ void MinimalPathTracerPass::execute(RenderContext* context, const RenderData& re
     if (!prepareSceneOrClear(*context, renderData, {kColor}))
         return;
 
-    tracer->addDefines(mpScene->getLightingDefines());
+    tracer->addDefines(scene->getLightingDefines());
     tracer->dispatch(
         *context,
-        *mpScene,
+        *scene,
         renderData.getDefaultTextureDims(),
         [&](ShaderBinder& var)
         {

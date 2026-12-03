@@ -6,6 +6,8 @@
 #include <slang-rhi.h>
 #include "asset/BuiltinAssets.h"
 #include "render/RenderContext.h"
+#include "render/RhiUtils.h"
+#include "render/resources/ShaderManager.h"
 #include "render/resources/RenderResourceManager.h"
 #include "render/resources/ShaderData.h"
 
@@ -35,11 +37,10 @@ ToneMappingPass::ToneMappingPass(rhi::ComPtr<rhi::IDevice> device) :
     RenderPass(
         std::move(device),
         {
-            .type = kType,
+            .type  = kType,
             .ports = kPorts,
-            .settings = pass_settings::bind<
-                &ToneMappingPass::parameters, &RenderPassOptions::toneMapping, &ToneMappingPass::drawSettings
-            >(),
+            .settings =
+                pass_settings::bind<&ToneMappingPass::parameters, &ToneMappingPass::drawSettings>("toneMapping"),
         }
     ),
     parameters{}
@@ -83,7 +84,7 @@ void ToneMappingPass::compile(RenderContext* passContext, const CompileData& com
     desc.depthStencil.depthTestEnable  = false;
     desc.depthStencil.depthWriteEnable = false;
     desc.rasterizer.scissorEnable      = true;
-    rhiCheck(mpDevice->createRenderPipeline(desc, pipeline.writeRef()));
+    rhiCheck(device->createRenderPipeline(desc, pipeline.writeRef()));
 }
 
 

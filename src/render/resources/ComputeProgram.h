@@ -3,8 +3,8 @@
 #include <glm/vec2.hpp>
 #include <slang-rhi.h>
 
-#include "render/DispatchGroups.h"
 #include "render/RenderContext.h"
+#include "render/RhiUtils.h"
 #include "render/resources/ShaderBinder.h"
 #include "render/resources/ShaderManager.h"
 
