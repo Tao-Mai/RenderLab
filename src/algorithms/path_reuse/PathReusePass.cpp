@@ -52,20 +52,19 @@ ShaderDefines baseDefines()
 }
 }  // namespace
 
-PathReusePass::PathReusePass(rhi::ComPtr<rhi::IDevice> device) :
+PathReusePass::PathReusePass(rhi::ComPtr<rhi::IDevice> targetDevice) :
     RenderPass(
-        std::move(device),
+        std::move(targetDevice),
         {
             .type     = kType,
-            .settings = pass_settings::bind<
-                &PathReusePass::settings,
-                &RenderPassOptions::pathReuse,
-                &PathReusePass::drawSettings,
-                &PathReusePass::onSettingsChanged>(),
+            .settings = pass_settings::
+                bind<&PathReusePass::settings, &PathReusePass::drawSettings, &PathReusePass::onSettingsChanged>(
+                    "pathReuse"
+                ),
         }
     ),
-    traceProgram(*mpDevice, {.source = kTraceShader, .validateLayout = validateTraceLayout}, baseDefines()),
-    reuseProgram(*mpDevice, {.source = kReuseShader, .validateLayout = validateReuseLayout}, baseDefines())
+    traceProgram(*device, {.source = kTraceShader, .validateLayout = validateTraceLayout}, baseDefines()),
+    reuseProgram(*device, {.source = kReuseShader, .validateLayout = validateReuseLayout}, baseDefines())
 {
 }
 
@@ -109,14 +108,14 @@ RenderPassReflection PathReusePass::reflect(const ResourceCache::DefaultProperti
 
 void PathReusePass::compile(RenderContext*, const CompileData&)
 {
-    requireRayQuery(*mpDevice);
-    requireStorageFormat(*mpDevice, kOutputFormat);
+    requireRayQuery(*device);
+    requireStorageFormat(*device, kOutputFormat);
     sampleIndex = 0;
 }
 
-void PathReusePass::setScene(GpuScene* scene)
+void PathReusePass::setScene(GpuScene* nextScene)
 {
-    mpScene     = scene;
+    scene       = nextScene;
     sampleIndex = 0;
 }
 
@@ -134,8 +133,8 @@ void PathReusePass::execute(RenderContext* context, const RenderData& renderData
     const bool       useNRooks       = settings.grouping == PathReuseGrouping::NRooks;
     const uint32_t   tileSide        = groupSize == 1 ? 1 : (useNRooks ? groupSize : PathReuseSettings::kTileSide);
     const glm::uvec2 tileOffset{settings.shiftGroups ? sampleIndex % tileSide : 0u};
-    const auto       lightingDefines = mpScene->getLightingDefines();
-    auto*            tlas            = mpScene->prepareRayTracing(*context->commands);
+    const auto       lightingDefines = scene->getLightingDefines();
+    auto*            tlas            = scene->prepareRayTracing(*context->commands);
     auto*            output          = renderData.getTexture(kColor);
 
     const auto bindCommon = [&](ShaderBinder& var)
@@ -154,7 +153,7 @@ void PathReusePass::execute(RenderContext* context, const RenderData& renderData
     };
 
     traceProgram.addDefines(lightingDefines);
-    traceProgram.dispatch(*context, *mpScene, tlas, dims, bindCommon);
+    traceProgram.dispatch(*context, *scene, tlas, dims, bindCommon);
 
     if (groupSize > 1)
     {
@@ -166,7 +165,7 @@ void PathReusePass::execute(RenderContext* context, const RenderData& renderData
         reuseProgram.addDefines(lightingDefines);
         reuseProgram.dispatchGroups(
             *context,
-            *mpScene,
+            *scene,
             tlas,
             groups,
             [&](ShaderBinder& var)

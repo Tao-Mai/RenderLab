@@ -33,9 +33,9 @@
 
 #include <slang-rhi.h>
 #include <slang-rhi/shader-cursor.h>
-#include "render/DispatchGroups.h"
 #include "render/RenderContext.h"
 #include "render/RhiUtils.h"
+#include "render/resources/ShaderManager.h"
 
 #include <algorithm>
 #include <array>
@@ -122,7 +122,7 @@ static_assert(offsetof(ToneMapperParameters, clampOutput) == 64);
 
 void FalcorPostProcess::initialize(const RenderContext& context)
 {
-    auto& device = *mpDevice;
+    auto& device = *this->device;
 
     const auto create = [&](SimplePostFxVariant variant)
     {
@@ -155,12 +155,12 @@ FalcorPostProcess::FalcorPostProcess(rhi::ComPtr<rhi::IDevice> device) :
     RenderPass(
         std::move(device),
         {
-            .type = kType,
-            .ports = kPorts,
+            .type     = kType,
+            .ports    = kPorts,
             .settings = pass_settings::bind<
-                &FalcorPostProcess::parameters, &RenderPassOptions::falcor,
-                &FalcorPostProcess::drawSettings, &FalcorPostProcess::onSettingsUpdated
-            >(),
+                &FalcorPostProcess::parameters,
+                &FalcorPostProcess::drawSettings,
+                &FalcorPostProcess::onSettingsUpdated>("falcor"),
         }
     ),
     parameters{}
@@ -336,7 +336,7 @@ FalcorPostProcess::addImageStage(ImageStage pass, rhi::ITexture* source, rhi::IT
 
 void FalcorPostProcess::ImageStage::compile(rhi::ITexture* source, rhi::ITexture* filtered, rhi::ITexture* target)
 {
-    auto& device = *owner.mpDevice;
+    auto& device = *owner.device;
     this->target = target;
     rhi::IShaderProgram* program;
     if (compute)

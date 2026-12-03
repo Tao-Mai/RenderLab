@@ -58,7 +58,7 @@ flowchart LR
 
 构图选择或图级设置变化时，Renderer 创建候选图。`hasSameTopology()` 比较实例名及其 Pass 类型、边端点集合和有序输出。构图选择未变且拓扑相同时沿用原 Pass 实例。切换构图或拓扑变化时，新图接收 Surface 的尺寸与格式以及 `GpuScene`，Renderer 持有旧图直到队列空闲。 [图替换](../src/render/Renderer.cpp) · [拓扑比较](../src/render/graph/RenderGraph.cpp)
 
-`RenderGraph::applyPassSettings()` 将配置中的类型化设置应用到各 Pass。设置变化时调用 Pass 的更新回调，Pass 可通过 `requestRecompile()` 让图重新编译。添加或移除节点、边、输出，以及 Surface 默认尺寸或格式变化也会使编译结果失效。 [设置应用](../src/render/graph/RenderGraph.cpp) · [Pass 设置](../src/render/graph/RenderPassSettings.h)
+`RenderGraph::applyPassSettings()` 通过各 Pass 的设置绑定名称，从当前 graph 的覆盖表读取类型化设置；未配置的 Pass 使用自身 Settings 的默认值。覆盖项必须包含该设置类型的完整字段。编辑器只写入发生修改的设置，恢复默认值时删除覆盖项，新增 Pass 无需修改全局参数全集。设置变化时调用 Pass 的更新回调，Pass 可通过 `requestRecompile()` 让图重新编译。添加或移除节点、边、输出，以及 Surface 默认尺寸或格式变化也会使编译结果失效。 [设置应用](../src/render/graph/RenderGraph.cpp) · [Pass 设置](../src/render/graph/RenderPassSettings.h)
 
 外部输入新增、移除或资源描述变化时同样使图失效。替换为同描述的对象时，如果现有执行结果有效，`RenderGraph::setInput()` 直接更新已编译槽位的 RHI 引用，经过该槽位的下游端口和图输出随之看到新对象。 [外部输入](../src/render/graph/RenderGraph.cpp) · [执行器槽位更新](../src/render/graph/RenderGraphExe.cpp)
 

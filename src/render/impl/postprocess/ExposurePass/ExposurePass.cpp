@@ -4,9 +4,10 @@
 #include <slang-rhi/shader-cursor.h>
 #include "core/Logger.h"
 #include "render/impl/postprocess/ExposurePass/ExposureState.h"
-#include "render/DispatchGroups.h"
+#include "render/RhiUtils.h"
 #include "render/GpuScene.h"
 #include "render/RenderContext.h"
+#include "render/resources/ShaderManager.h"
 
 namespace
 {
@@ -37,9 +38,9 @@ ExposurePass::ExposurePass(rhi::ComPtr<rhi::IDevice> device) :
     RenderPass(
         std::move(device),
         {
-            .type = kType,
-            .ports = kPorts,
-            .settings = pass_settings::bind<&ExposurePass::parameters, &RenderPassOptions::exposure, &ExposurePass::drawSettings>(),
+            .type     = kType,
+            .ports    = kPorts,
+            .settings = pass_settings::bind<&ExposurePass::parameters, &ExposurePass::drawSettings>("exposure"),
         }
     ),
     parameters{}
@@ -71,7 +72,7 @@ const RenderPassReflection::Field ExposurePass::kPorts[]{
 void ExposurePass::compile(RenderContext* context, const CompileData&)
 {
     hasHistory        = false;
-    histogramPipeline = mpDevice->createComputePipeline(
+    histogramPipeline = device->createComputePipeline(
         {.program = context->shaderManager->getProgram(
              "postprocess/ExposurePass/exposure.slang",
              {"computeMain"},
@@ -79,7 +80,7 @@ void ExposurePass::compile(RenderContext* context, const CompileData&)
          )}
     );
     CHECK(histogramPipeline);
-    resolvePipeline = mpDevice->createComputePipeline(
+    resolvePipeline = device->createComputePipeline(
         {.program = context->shaderManager->getProgram(
              "postprocess/ExposurePass/exposure.slang",
              {"computeMain"},
@@ -94,7 +95,7 @@ void ExposurePass::execute(RenderContext* renderCommands, const RenderData& rend
 {
     const auto& frame           = *renderCommands;
     const auto& automatic       = parameters.automatic;
-    const auto               sceneGeneration = mpScene->sceneGeneration();
+    const auto               sceneGeneration = scene->sceneGeneration();
     const bool  enabled         = parameters.mode == ExposureMode::Automatic;
     const ExposureParameters uniforms{
         .deltaSeconds          = frame.deltaSeconds,

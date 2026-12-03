@@ -11,21 +11,21 @@ constexpr auto  kFormat     = rhi::Format::RGBA32Float;
 constexpr float kRelaxation = 1.6f;
 }  // namespace
 
-GradientReconstructionPass::GradientReconstructionPass(rhi::ComPtr<rhi::IDevice> device) :
+GradientReconstructionPass::GradientReconstructionPass(rhi::ComPtr<rhi::IDevice> targetDevice) :
     RenderPass(
-        std::move(device),
+        std::move(targetDevice),
         {
-            .type     = "GradientReconstruction",
-            .settings = pass_settings::bind<
-                &GradientReconstructionPass::settings,
-                &RenderPassOptions::gdMlt,
-                &GradientReconstructionPass::drawSettings>(),
+            .type = "GradientReconstruction",
+            .settings =
+                pass_settings::bind<&GradientReconstructionPass::settings, &GradientReconstructionPass::drawSettings>(
+                    "gdMlt"
+                ),
         }
     ),
-    initializeProgram(*mpDevice, {.source = "algorithms/gdmlt/shaders/poisson_initialize.slang"}),
-    weightsProgram(*mpDevice, {.source = "algorithms/gdmlt/shaders/poisson_weights.slang"}),
-    solveProgram(*mpDevice, {.source = "algorithms/gdmlt/shaders/poisson_solve.slang"}),
-    composeProgram(*mpDevice, {.source = "algorithms/gdmlt/shaders/poisson_compose.slang"})
+    initializeProgram(*device, {.source = "algorithms/gdmlt/shaders/poisson_initialize.slang"}),
+    weightsProgram(*device, {.source = "algorithms/gdmlt/shaders/poisson_weights.slang"}),
+    solveProgram(*device, {.source = "algorithms/gdmlt/shaders/poisson_solve.slang"}),
+    composeProgram(*device, {.source = "algorithms/gdmlt/shaders/poisson_compose.slang"})
 {
 }
 
@@ -43,7 +43,7 @@ RenderPassReflection GradientReconstructionPass::reflect(const ResourceCache::De
 
 void GradientReconstructionPass::compile(RenderContext*, const CompileData&)
 {
-    requireStorageFormat(*mpDevice, kFormat, true);
+    requireStorageFormat(*device, kFormat, true);
 }
 
 void GradientReconstructionPass::execute(RenderContext* context, const RenderData& data)

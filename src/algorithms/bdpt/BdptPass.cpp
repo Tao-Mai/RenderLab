@@ -30,24 +30,21 @@ void validateResolveLayout(rhi::IShaderProgram& program)
 }
 }  // namespace
 
-BdptPass::BdptPass(rhi::ComPtr<rhi::IDevice> device) :
+BdptPass::BdptPass(rhi::ComPtr<rhi::IDevice> targetDevice) :
     RenderPass(
-        std::move(device),
+        std::move(targetDevice),
         {
-            .type     = kType,
-            .settings = pass_settings::bind<
-                &BdptPass::settings,
-                &RenderPassOptions::bdpt,
-                &BdptPass::drawSettings,
-                &BdptPass::optionsChanged>(),
+            .type = kType,
+            .settings =
+                pass_settings::bind<&BdptPass::settings, &BdptPass::drawSettings, &BdptPass::optionsChanged>("bdpt"),
         }
     ),
     tracer(
-        *mpDevice,
+        *device,
         {.source = kTraceShader, .validateLayout = validateTraceLayout},
         {{"SAMPLE_GENERATOR_TYPE", std::to_string(kUniformSampleGenerator)}}
     ),
-    resolve(*mpDevice, {.source = kResolveShader, .validateLayout = validateResolveLayout})
+    resolve(*device, {.source = kResolveShader, .validateLayout = validateResolveLayout})
 {
 }
 
@@ -84,15 +81,15 @@ RenderPassReflection BdptPass::reflect(const ResourceCache::DefaultProperties& d
 
 void BdptPass::compile(RenderContext*, const CompileData&)
 {
-    requireRayQuery(*mpDevice);
-    requireStorageFormat(*mpDevice, kOutputFormat);
+    requireRayQuery(*device);
+    requireStorageFormat(*device, kOutputFormat);
     sampleIndex = 0;
 }
 
-void BdptPass::setScene(GpuScene* scene)
+void BdptPass::setScene(GpuScene* nextScene)
 {
     sampleIndex = 0;
-    mpScene     = scene;
+    scene       = nextScene;
 }
 
 void BdptPass::onSceneUpdates(RenderContext*, SceneUpdateFlags) { sampleIndex = 0; }
@@ -108,13 +105,13 @@ void BdptPass::execute(RenderContext* context, const RenderData& renderData)
     commands.clearBuffer(renderData.getBuffer(kSplats));
 
     const auto dims   = renderData.getDefaultTextureDims();
-    const auto sphere = mpScene->getBoundingSphere();
-    auto*      tlas   = mpScene->prepareRayTracing(commands);
+    const auto sphere = scene->getBoundingSphere();
+    auto*      tlas   = scene->prepareRayTracing(commands);
 
-    tracer.addDefines(mpScene->getLightingDefines());
+    tracer.addDefines(scene->getLightingDefines());
     tracer.dispatch(
         *context,
-        *mpScene,
+        *scene,
         tlas,
         dims,
         [&](ShaderBinder& var)

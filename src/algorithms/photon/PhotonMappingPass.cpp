@@ -47,9 +47,8 @@ PhotonMappingPass::PhotonMappingPass(rhi::ComPtr<rhi::IDevice> device) :
             .type     = kType,
             .settings = pass_settings::bind<
                 &PhotonMappingPass::settings,
-                &RenderPassOptions::photonMapping,
                 &PhotonMappingPass::drawSettings,
-                &PhotonMappingPass::onSettingsChanged>(),
+                &PhotonMappingPass::onSettingsChanged>("photonMapping"),
         }
     )
 {
@@ -112,23 +111,23 @@ RenderPassReflection PhotonMappingPass::reflect(const ResourceCache::DefaultProp
 
 void PhotonMappingPass::compile(RenderContext*, const CompileData&)
 {
-    requireStorageFormat(*mpDevice, kOutputFormat);
+    requireStorageFormat(*device, kOutputFormat);
     sampleIndex = 0;
 }
 
-void PhotonMappingPass::setScene(GpuScene* scene)
+void PhotonMappingPass::setScene(GpuScene* nextScene)
 {
     emission.reset();
     gather.reset();
     sampleIndex = 0;
-    mpScene     = scene;
-    
-    if (!mpScene)
+    scene       = nextScene;
+
+    if (!scene)
         return;
 
     const ShaderDefines defines{{"SAMPLE_GENERATOR_TYPE", std::to_string(kUniformSampleGenerator)}};
     emission.emplace(
-        *mpDevice,
+        *device,
         RayTracingProgram::Desc{
             .source                  = kEmitShader,
             .maxRecursion            = 1,
@@ -139,9 +138,9 @@ void PhotonMappingPass::setScene(GpuScene* scene)
         },
         defines
     );
-    
+
     gather.emplace(
-        *mpDevice,
+        *device,
         RayTracingProgram::Desc{
             .source                  = kGatherShader,
             .maxRecursion            = 1,
@@ -165,11 +164,11 @@ void PhotonMappingPass::execute(RenderContext* context, const RenderData& render
 
     context->commands->clearBuffer(renderData.getBuffer(kHashHeads));
 
-    const auto     sphere          = mpScene->getBoundingSphere();
+    const auto     sphere          = scene->getBoundingSphere();
     const float    gatherRadius    = sphere.radius * settings.gatherRadius;
     const uint32_t hashBucketCount = std::bit_ceil(photonCapacity(settings));
     const auto     dims            = renderData.getDefaultTextureDims();
-    const auto     lightingDefines = mpScene->getLightingDefines();
+    const auto     lightingDefines = scene->getLightingDefines();
 
     const auto bindCommon = [&](ShaderBinder& var)
     {
@@ -187,13 +186,13 @@ void PhotonMappingPass::execute(RenderContext* context, const RenderData& render
     if (settings.maxPathLength > 2)
     {
         emission->addDefines(lightingDefines);
-        emission->dispatch(*context, *mpScene, {settings.photonsPerFrame, 1, 1}, bindCommon);
+        emission->dispatch(*context, *scene, {settings.photonsPerFrame, 1, 1}, bindCommon);
     }
 
     gather->addDefines(lightingDefines);
     gather->dispatch(
         *context,
-        *mpScene,
+        *scene,
         dims,
         [&](ShaderBinder& var)
         {

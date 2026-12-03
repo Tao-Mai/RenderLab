@@ -72,16 +72,16 @@ void RestirPathTracerPass::compile(RenderContext*, const CompileData& compileDat
     previousVBufferDesc.defaultState = rhi::ResourceState::ShaderResource;
     compileData.addInternalTexture(kPreviousVBuffer, previousVBufferDesc);
 
-    requireStorageFormat(*mpDevice, kOutputFormat);
+    requireStorageFormat(*device, kOutputFormat);
     sampleSeed = 0;
 }
 
-void RestirPathTracerPass::setScene(GpuScene* scene)
+void RestirPathTracerPass::setScene(GpuScene* nextScene)
 {
     tracer.reset();
     sampleSeed = 0;
-    mpScene    = scene;
-    if (!mpScene)
+    scene      = nextScene;
+    if (!scene)
         return;
 
     RayTracingProgram::Desc desc{
@@ -91,7 +91,7 @@ void RestirPathTracerPass::setScene(GpuScene* scene)
         .maxAttributeSizeInBytes = SceneAccelerationStructures::kTriangleAttributeSize,
         .validateLayout          = validateShaderLayout,
     };
-    tracer.emplace(*mpDevice, std::move(desc), ShaderDefines{{"SAMPLE_GENERATOR_TYPE", std::to_string(kUniformSampleGenerator)}});
+    tracer.emplace(*device, std::move(desc), ShaderDefines{{"SAMPLE_GENERATOR_TYPE", std::to_string(kUniformSampleGenerator)}});
 }
 
 void RestirPathTracerPass::onSceneUpdates(RenderContext*, SceneUpdateFlags updates)
@@ -120,9 +120,9 @@ void RestirPathTracerPass::execute(RenderContext* context, const RenderData& ren
     }
 
     const auto dims                    = renderData.getDefaultTextureDims();
-    const auto localAnalyticLightCount = mpScene->localAnalyticLightCount();
+    const auto localAnalyticLightCount = scene->localAnalyticLightCount();
 
-    tracer->addDefines(mpScene->getLightingDefines());
+    tracer->addDefines(scene->getLightingDefines());
     const auto bindCommon = [&](ShaderBinder& var, uint32_t spatialPass)
     {
         var["uniforms"]["sampleSeed"]              = sampleSeed;
@@ -134,11 +134,11 @@ void RestirPathTracerPass::execute(RenderContext* context, const RenderData& ren
         var.bindBuffers(renderData, {kReservoirHistory, kTemporalReservoirs, kPreviousReservoirs});
     };
 
-    tracer->dispatch(*context, *mpScene, dims, [&](ShaderBinder& var) { bindCommon(var, kTemporalPass); });
+    tracer->dispatch(*context, *scene, dims, [&](ShaderBinder& var) { bindCommon(var, kTemporalPass); });
 
     // Spatial reuse reads the completed temporal reservoirs and writes a separate history buffer.
     commands.globalBarrier();
-    tracer->dispatch(*context, *mpScene, dims, [&](ShaderBinder& var) { bindCommon(var, kSpatialPass); });
+    tracer->dispatch(*context, *scene, dims, [&](ShaderBinder& var) { bindCommon(var, kSpatialPass); });
 
     auto* reservoirHistory = renderData.getBuffer(kReservoirHistory);
     commands.copyBuffer(

@@ -11,20 +11,33 @@
 namespace
 {
 constexpr uint32_t kMaxAnalyticLights = 65536;
-}
+}  // namespace
 
 void AnalyticLights::init(rhi::IDevice& device)
 {
     rhiCheck(device.createBuffer(
-        {.size = sizeof(LightData),
+        {.size  = sizeof(LightData),
          .usage = rhi::BufferUsage::ShaderResource | rhi::BufferUsage::CopyDestination},
-        nullptr, lightBuffer.writeRef()
+        nullptr,
+        lightBuffer.writeRef()
     ));
 }
 
+void AnalyticLights::reset()
+{
+    source.clear();
+    lights.clear();
+    localLightCount = 0;
+}
+
+void AnalyticLights::shutdown() noexcept
+{
+    reset();
+    lightBuffer.setNull();
+}
+
 bool AnalyticLights::update(
-    const std::vector<AnalyticLight>& next,
-    rhi::IDevice& device, rhi::ICommandEncoder& commands
+    const std::vector<AnalyticLight>& next, rhi::IDevice& device, rhi::ICommandEncoder& commands
 )
 {
     if (source == next)
@@ -39,23 +52,29 @@ bool AnalyticLights::update(
         LightData data;
         switch (light.type)
         {
-            case AnalyticLightType::Point: data.type = LightType::Point; break;
-            case AnalyticLightType::Directional: data.type = LightType::Directional; break;
-            case AnalyticLightType::Rectangle: data.type = LightType::Rect; break;
-            default: std::unreachable();
+        case AnalyticLightType::Point: data.type = LightType::Point; break;
+        case AnalyticLightType::Directional: data.type = LightType::Directional; break;
+        case AnalyticLightType::Rectangle: data.type = LightType::Rect; break;
+        default: std::unreachable();
         }
 
-        CHECK(std::isfinite(light.openingAngle) && light.openingAngle >= 0.0f &&
-                  light.openingAngle <= glm::pi<float>(), "invalid opening angle for light '{}'", light.name);
-        CHECK(std::isfinite(light.penumbraAngle) && light.penumbraAngle >= 0.0f &&
-                  light.penumbraAngle <= light.openingAngle, "invalid penumbra angle for light '{}'", light.name);
+        CHECK(
+            std::isfinite(light.openingAngle) && light.openingAngle >= 0.0f && light.openingAngle <= glm::pi<float>(),
+            "invalid opening angle for light '{}'",
+            light.name
+        );
+        CHECK(
+            std::isfinite(light.penumbraAngle) && light.penumbraAngle >= 0.0f &&
+                light.penumbraAngle <= light.openingAngle,
+            "invalid penumbra angle for light '{}'",
+            light.name
+        );
 
-        data.posW = light.transform.position;
-        const auto direction = light.transform.rotation * glm::vec3{0, 0, -1};
-        data.dirW = glm::normalize(direction);
-        data.openingAngle = light.openingAngle;
+        data.posW            = light.transform.position;
+        data.dirW            = glm::normalize(light.transform.rotation * glm::vec3{0, 0, -1});
+        data.openingAngle    = light.openingAngle;
         data.cosOpeningAngle = std::cos(light.openingAngle);
-        data.penumbraAngle = light.penumbraAngle;
+        data.penumbraAngle   = light.penumbraAngle;
 
         float intensity = light.intensity;
         CHECK(std::isfinite(intensity) && intensity >= 0.0f, "invalid intensity for light '{}'", light.name);
@@ -66,9 +85,9 @@ bool AnalyticLights::update(
             CHECK(std::isfinite(area) && light.areaSize.x > 0.0f && light.areaSize.y > 0.0f);
 
             const glm::vec3 right = glm::normalize(light.transform.rotation * glm::vec3{1, 0, 0});
-            const glm::vec3 up = glm::cross(right, data.dirW);
-            data.surfaceArea = area;
-            data.transMat = glm::mat4{
+            const glm::vec3 up    = glm::cross(right, data.dirW);
+            data.surfaceArea      = area;
+            data.transMat         = glm::mat4{
                 glm::vec4{right * (0.5f * light.areaSize.x), 0.0f},
                 glm::vec4{up * (0.5f * light.areaSize.y), 0.0f},
                 glm::vec4{data.dirW, 0.0f},
@@ -79,24 +98,24 @@ bool AnalyticLights::update(
         }
 
         data.intensity = light.color * intensity;
-
         lights.push_back(data);
     }
 
-    CHECK(lights.size() <= kMaxAnalyticLights, "scene has {} analytic lights; maximum is {}", lights.size(), kMaxAnalyticLights);
+    CHECK(
+        lights.size() <= kMaxAnalyticLights,
+        "scene has {} analytic lights; maximum is {}",
+        lights.size(),
+        kMaxAnalyticLights
+    );
 
-    const auto infiniteBegin = std::partition(lights.begin(), lights.end(), [](const LightData& light)
-    {
-        return light.type != LightType::Directional;
-    });
+    const auto infiniteBegin = std::partition(
+        lights.begin(), lights.end(), [](const LightData& light) { return light.type != LightType::Directional; }
+    );
     localLightCount = static_cast<uint32_t>(infiniteBegin - lights.begin());
 
     if (!lights.empty())
-    {
-        const auto bytes = lights.size() * sizeof(LightData);
-        ensureBufferCapacity(device, lightBuffer, bytes);
-        rhiCheck(commands.uploadBufferData(lightBuffer, 0, bytes, lights.data()));
-    }
+        uploadBuffer(device, commands, lightBuffer, std::as_bytes(std::span{lights}));
     source = next;
+
     return true;
 }

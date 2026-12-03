@@ -6,6 +6,7 @@
 #include "algorithms/minimal/MinimalPathTracerPass.h"
 #include "algorithms/path_reuse/PathReusePass.h"
 #include "algorithms/photon/PhotonMappingPass.h"
+#include "algorithms/pssmlt/PssMltGraph.h"
 #include "algorithms/restir/RestirPathTracerPass.h"
 #include "algorithms/shared/AlgorithmGraph.h"
 
@@ -49,6 +50,9 @@ std::shared_ptr<RenderGraph> buildAlgorithmGraph(
         return buildSinglePassAlgorithmGraph<ImageSpaceControlVariatesPass>(
             std::move(device), settings, {.passName = "controlVariates", .internalAccumulate = true}
         );
+
+    case RenderGraphType::PSSMLT:
+        return buildPssMltGraph(std::move(device), settings);
     }
 
     std::unreachable();

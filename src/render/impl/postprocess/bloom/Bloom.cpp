@@ -6,6 +6,8 @@
 #include <slang-rhi.h>
 #include "asset/BuiltinAssets.h"
 #include "render/RenderContext.h"
+#include "render/RhiUtils.h"
+#include "render/resources/ShaderManager.h"
 #include "render/resources/RenderResourceManager.h"
 
 #include <algorithm>
@@ -54,9 +56,10 @@ Bloom::Bloom(rhi::ComPtr<rhi::IDevice> device) :
     RenderPass(
         std::move(device),
         {
-            .type = kType,
+            .type  = kType,
             .ports = kPorts,
-            .settings = pass_settings::bind<&Bloom::parameters, &RenderPassOptions::bloom, &Bloom::drawSettings, &Bloom::onSettingsUpdated>(),
+            .settings =
+                pass_settings::bind<&Bloom::parameters, &Bloom::drawSettings, &Bloom::onSettingsUpdated>("bloom"),
         }
     ),
     parameters{}
@@ -98,7 +101,7 @@ void Bloom::compile(RenderContext*, const CompileData& compileData)
     );
 
     rhi::FormatSupport support;
-    rhiCheck(mpDevice->getFormatSupport(format, &support));
+    rhiCheck(device->getFormatSupport(format, &support));
     const auto kRequiredSupport = rhi::FormatSupport::ShaderSample | rhi::FormatSupport::RenderTarget;
     CHECK(
         (support & kRequiredSupport) == kRequiredSupport,
@@ -146,8 +149,8 @@ void Bloom::prepareFilters(const RenderContext& context, const RenderData& rende
     {
         const auto horizontal = image(kHorizontal, level);
         const auto vertical   = image(kVertical, level);
-        filters.emplace_back(Stage::DownsampleHorizontal, parameters).compile(*mpDevice, context, source, source, horizontal);
-        filters.emplace_back(Stage::DownsampleVertical, parameters).compile(*mpDevice, context, horizontal, horizontal, vertical);
+        filters.emplace_back(Stage::DownsampleHorizontal, parameters).compile(*device, context, source, source, horizontal);
+        filters.emplace_back(Stage::DownsampleVertical, parameters).compile(*device, context, horizontal, horizontal, vertical);
         pyramid[level] = vertical;
         source         = vertical;
     }
@@ -157,10 +160,10 @@ void Bloom::prepareFilters(const RenderContext& context, const RenderData& rende
     {
         const auto base   = pyramid[level - 1];
         const auto target = image(kUpsample, level - 1);
-        filters.emplace_back(Stage::Upsample, parameters).compile(*mpDevice, context, blurred, base, target);
+        filters.emplace_back(Stage::Upsample, parameters).compile(*device, context, blurred, base, target);
         blurred = target;
     }
-    filters.emplace_back(Stage::Composite, parameters).compile(*mpDevice, context, hdrColor, blurred, color);
+    filters.emplace_back(Stage::Composite, parameters).compile(*device, context, hdrColor, blurred, color);
 }
 
 

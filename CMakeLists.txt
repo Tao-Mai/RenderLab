@@ -160,7 +160,6 @@ add_library(RenderLabCore STATIC
     src/core/math/Bounds.cpp
     src/core/utils/NonCopyable.h
     src/core/utils/Timer.cpp
-    src/render/DispatchGroups.h
     src/render/RenderContext.h
     src/render/RhiUtils.h
     src/render/GpuScene.cpp
@@ -259,6 +258,12 @@ target_sources(RenderLabCore PRIVATE
     src/algorithms/control_variates/ImageSpaceControlVariatesPass.h
     src/algorithms/control_variates/ImageSpaceControlVariatesSettings.h
     src/algorithms/control_variates/ImageSpaceControlVariatesUi.cpp
+
+    src/algorithms/pssmlt/PssMltGraph.cpp
+    src/algorithms/pssmlt/PssMltGraph.h
+    src/algorithms/pssmlt/PssMltPass.cpp
+    src/algorithms/pssmlt/PssMltPass.h
+    src/algorithms/pssmlt/PssMltSettings.h
 )
 
 target_link_libraries(RenderLabCore PRIVATE imgui::imgui)

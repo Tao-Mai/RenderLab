@@ -6,7 +6,7 @@
 
 class RenderPass;
 struct Camera;
-struct RenderPassOptions;
+class RenderPassOptions;
 
 struct PassEditorContext
 {

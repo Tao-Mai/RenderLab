@@ -228,7 +228,84 @@ rhi::ComPtr<slang::ISession> createSourceSession(slang::IGlobalSession& globalSe
     desc.preprocessorMacroCount  = macros.size();
     rhi::ComPtr<slang::ISession> session;
     rhiCheck(globalSession.createSession(desc, session.writeRef()));
+
     return session;
+}
+
+fs::path prepareCompileFile(
+    const fs::path& sourceFile, std::string_view source, std::span<const std::string> includes, std::string_view cacheName
+)
+{
+    if (includes.empty())
+        return sourceFile;
+
+    const auto  compileFile = kShaderCacheDirectory / "modules" / (std::string{cacheName} + ".slang");
+    std::string input;
+    for (const auto& include : includes)
+        input.append("#include \"").append(include).append("\"\n");
+    input.append("#include \"").append(source).append("\"\n");
+
+    if (readFile(compileFile) != input)
+        CHECK(writeFile(compileFile, input), "failed to write Slang source '{}'", compileFile.string());
+
+    return compileFile;
+}
+
+rhi::ComPtr<rhi::IShaderProgram> linkAndCreateProgram(
+    rhi::IDevice&              device,
+    slang::ISession&           session,
+    slang::IModule&            module,
+    std::string_view           sourceLabel,
+    std::span<const std::string> entries,
+    std::string_view           filename,
+    std::vector<std::string>&  outEntryKeys
+)
+{
+    std::vector<rhi::ComPtr<slang::IEntryPoint>> entryPoints;
+    std::vector<slang::IComponentType*>          components{&module};
+    entryPoints.reserve(entries.size());
+    components.reserve(1 + entries.size());
+    for (const auto& entryName : entries)
+    {
+        auto& entry = entryPoints.emplace_back();
+        rhiCheck(module.findEntryPointByName(entryName.c_str(), entry.writeRef()));
+        components.push_back(entry);
+    }
+
+    rhi::ComPtr<ISlangBlob>            diagnostics;
+    rhi::ComPtr<slang::IComponentType> composite;
+    rhiCheck(session.createCompositeComponentType(
+        components.data(), components.size(), composite.writeRef(), diagnostics.writeRef()
+    ));
+
+    rhi::ComPtr<slang::IComponentType> linked;
+    const auto                         linkResult = composite->link(linked.writeRef(), diagnostics.writeRef());
+    CHECK(
+        SLANG_SUCCEEDED(linkResult),
+        "failed to link '{}': {}",
+        filename,
+        diagnostics ? static_cast<const char*>(diagnostics->getBufferPointer()) : ""
+    );
+
+    outEntryKeys.clear();
+    outEntryKeys.reserve(entries.size());
+    for (size_t index = 0; index < entries.size(); ++index)
+    {
+        rhi::ComPtr<ISlangBlob> entryKey;
+        linked->getEntryPointHash(static_cast<SlangInt>(index), 0, entryKey.writeRef());
+        outEntryKeys.push_back(bytecodeKey(*entryKey.get()));
+    }
+    bytecodeCache().activate(outEntryKeys);
+
+    const std::string       label{sourceLabel};
+    rhi::ShaderProgramDesc  programDesc;
+    programDesc.label            = label.c_str();
+    programDesc.slangGlobalScope = linked;
+
+    rhi::ComPtr<rhi::IShaderProgram> shader;
+    rhiCheck(device.createShaderProgram(programDesc, shader.writeRef()));
+
+    return shader;
 }
 }  // namespace
 
@@ -243,80 +320,40 @@ void ShaderManager::shutdown() noexcept
 }
 
 rhi::IShaderProgram* ShaderManager::getProgram(
-    std::string_view                   source,
-    std::vector<std::string>           entries,
-    const ShaderDefines&               defines,
-    std::span<const std::string_view>  includes
+    std::string_view                  source,
+    std::vector<std::string>          entries,
+    const ShaderDefines&              defines,
+    std::span<const std::string_view> includes
 )
 {
     ProgramKey key{std::string{source}, std::move(entries), defines, {includes.begin(), includes.end()}};
-    const auto keyJson = asset_json::write(key, "shader program key");
-    const auto cacheName = std::format("{}-{:016x}", fs::path(key.source).stem().string(), hashIdentity(keyJson));
-    const auto cacheFile = kShaderCacheDirectory / "modules" / (cacheName + ".bin");
+    const auto keyJson    = asset_json::write(key, "shader program key");
+    const auto cacheName  = std::format("{}-{:016x}", fs::path(key.source).stem().string(), hashIdentity(keyJson));
+    const auto cacheFile  = kShaderCacheDirectory / "modules" / (cacheName + ".bin");
     const auto sourceFile = kShaderSourceDirectory / key.source;
-    auto compileFile = sourceFile;
-    if (!key.includes.empty())
-    {
-        compileFile = kShaderCacheDirectory / "modules" / (cacheName + ".slang");
-        std::string input;
-        for (const auto& include : key.includes)
-            input.append("#include \"").append(include).append("\"\n");
-        input.append("#include \"").append(key.source).append("\"\n");
-        if (readFile(compileFile) != input)
-            CHECK(writeFile(compileFile, input), "failed to write Slang source '{}'", compileFile.string());
-    }
+    const auto compileFile = prepareCompileFile(sourceFile, key.source, key.includes, cacheName);
 
     rhi::ComPtr<slang::ISession> deviceSession;
     rhiCheck(device->getSlangSession(deviceSession.writeRef()));
-    auto session = createSourceSession(*deviceSession->getGlobalSession(), defines);
-    const auto filename = compileFile.generic_string();
+    auto            session      = createSourceSession(*deviceSession->getGlobalSession(), defines);
+    const auto      filename     = compileFile.generic_string();
     std::error_code error;
-    const bool sourceExists = fs::is_regular_file(sourceFile, error);
-    const auto found = variants.find(key);
-    if (sourceExists && found != variants.end())
+    const bool      sourceExists = fs::is_regular_file(sourceFile, error);
+
+    if (const auto found = variants.find(key); sourceExists && found != variants.end())
     {
         const auto& current = found->second.back();
         if (session->isBinaryModuleUpToDate(filename.c_str(), current.module))
             return current.shader;
     }
 
-    const auto cached = readFile(cacheFile);
-    std::optional<CacheHeader> header;
     rhi::ComPtr<ISlangBlob> moduleBlob;
     rhi::ComPtr<ISlangBlob> diagnostics;
-    slang::IModule* module = nullptr;
-    if (cached)
-    {
-        const auto split = cached->find('\n');
-        if (split != std::string::npos && split + 1 < cached->size())
-        {
-            if (auto decoded = asset_json::read<CacheHeader>(std::string_view(*cached).substr(0, split)); decoded)
-                header.emplace(std::move(*decoded));
-
-            if (header && header->program == key && sourceExists)
-            {
-                const auto bytes = std::string_view(*cached).substr(split + 1);
-                moduleBlob.attach(slang_createBlob(bytes.data(), bytes.size()));
-                if (session->isBinaryModuleUpToDate(filename.c_str(), moduleBlob))
-                    module = session->loadModuleFromIRBlob(
-                        header->module.c_str(), filename.c_str(), moduleBlob, diagnostics.writeRef()
-                    );
-            }
-        }
-    }
+    slang::IModule*         module = loadCachedModule(*session, key, cacheFile, filename, sourceExists, moduleBlob);
 
     const bool compiledFromSource = module == nullptr;
     if (compiledFromSource)
-    {
-        if (cached)
-        {
-            if (header)
-                bytecodeCache().retire(cachedBytecodeKeys(header->bytecode));
-            removeCacheFile(cacheFile);
-        }
-        diagnostics.setNull();
         module = session->loadModule(filename.c_str(), diagnostics.writeRef());
-    }
     CHECK(
         module,
         "failed to load Slang module '{}': {}",
@@ -324,60 +361,72 @@ rhi::IShaderProgram* ShaderManager::getProgram(
         diagnostics ? static_cast<const char*>(diagnostics->getBufferPointer()) : ""
     );
 
-    std::vector<rhi::ComPtr<slang::IEntryPoint>> entryPoints;
-    std::vector<slang::IComponentType*>          components{module};
-    entryPoints.reserve(key.entries.size());
-    components.reserve(1 + key.entries.size());
-    for (const auto& entryName : key.entries)
-    {
-        auto& entry = entryPoints.emplace_back();
-        rhiCheck(module->findEntryPointByName(entryName.c_str(), entry.writeRef()));
-        components.push_back(entry);
-    }
-    diagnostics.setNull();
-    rhi::ComPtr<slang::IComponentType> composite;
-    rhiCheck(session->createCompositeComponentType(
-        components.data(),
-        components.size(),
-        composite.writeRef(),
-        diagnostics.writeRef()
-    ));
-    rhi::ComPtr<slang::IComponentType> linked;
-    const auto                         linkResult = composite->link(linked.writeRef(), diagnostics.writeRef());
-    CHECK(
-        SLANG_SUCCEEDED(linkResult),
-        "failed to link '{}': {}",
-        filename,
-        diagnostics ? static_cast<const char*>(diagnostics->getBufferPointer()) : ""
-    );
     std::vector<std::string> entryKeys;
-    entryKeys.reserve(key.entries.size());
-    for (size_t index = 0; index < key.entries.size(); ++index)
-    {
-        rhi::ComPtr<ISlangBlob> entryKey;
-        linked->getEntryPointHash(static_cast<SlangInt>(index), 0, entryKey.writeRef());
-        entryKeys.push_back(bytecodeKey(*entryKey.get()));
-    }
-    bytecodeCache().activate(entryKeys);
-
-    rhi::ShaderProgramDesc programDesc;
-    programDesc.label = key.source.c_str();
-    programDesc.slangGlobalScope = linked;
-    rhi::ComPtr<rhi::IShaderProgram> shader;
-    rhiCheck(device->createShaderProgram(programDesc, shader.writeRef()));
+    auto shader = linkAndCreateProgram(*device, *session, *module, key.source, key.entries, filename, entryKeys);
 
     if (compiledFromSource)
-    {
-        rhiCheck(module->serialize(moduleBlob.writeRef()));
-        auto contents = asset_json::write(CacheHeader{key, module->getName(), entryKeys}, "shader cache header");
-        contents.push_back('\n');
-        contents.append(blobBytes(*moduleBlob.get()));
-        CHECK(writeFile(cacheFile, contents), "failed to write shader cache '{}'", cacheFile.string());
-    }
+        saveModuleCache(cacheFile, key, *module, entryKeys, moduleBlob);
 
     auto& versions = variants[std::move(key)];
     if (!versions.empty())
         versions.back().module.setNull();
+
     // Existing pipelines can still hold the previous shader and its Slang session.
     return versions.emplace_back(std::move(session), std::move(shader), std::move(moduleBlob)).shader;
+}
+
+slang::IModule* ShaderManager::loadCachedModule(
+    slang::ISession&         session,
+    const ProgramKey&        key,
+    const std::filesystem::path& cacheFile,
+    const std::string&       filename,
+    bool                     sourceExists,
+    rhi::ComPtr<ISlangBlob>& outBlob
+) const
+{
+    const auto cached = readFile(cacheFile);
+    if (!cached)
+        return nullptr;
+
+    std::optional<CacheHeader> header;
+    rhi::ComPtr<ISlangBlob>    diagnostics;
+    const auto                 split = cached->find('\n');
+    if (split != std::string::npos && split + 1 < cached->size())
+    {
+        if (auto decoded = asset_json::read<CacheHeader>(std::string_view(*cached).substr(0, split)); decoded)
+            header.emplace(std::move(*decoded));
+
+        if (header && header->program == key && sourceExists)
+        {
+            const auto bytes = std::string_view(*cached).substr(split + 1);
+            outBlob.attach(slang_createBlob(bytes.data(), bytes.size()));
+            if (session.isBinaryModuleUpToDate(filename.c_str(), outBlob))
+                if (auto* loaded = session.loadModuleFromIRBlob(
+                        header->module.c_str(), filename.c_str(), outBlob, diagnostics.writeRef()
+                    ))
+                    return loaded;
+        }
+    }
+
+    if (header)
+        bytecodeCache().retire(cachedBytecodeKeys(header->bytecode));
+    removeCacheFile(cacheFile);
+    outBlob.setNull();
+
+    return nullptr;
+}
+
+void ShaderManager::saveModuleCache(
+    const std::filesystem::path& cacheFile,
+    const ProgramKey&            key,
+    slang::IModule&              module,
+    const std::vector<std::string>& entryKeys,
+    rhi::ComPtr<ISlangBlob>&     outBlob
+) const
+{
+    rhiCheck(module.serialize(outBlob.writeRef()));
+    auto contents = asset_json::write(CacheHeader{key, module.getName(), entryKeys}, "shader cache header");
+    contents.push_back('\n');
+    contents.append(blobBytes(*outBlob.get()));
+    CHECK(writeFile(cacheFile, contents), "failed to write shader cache '{}'", cacheFile.string());
 }

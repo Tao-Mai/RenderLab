@@ -92,9 +92,9 @@ bool sampleDirectLight<EmissiveSampler : IEmissiveLightSampler, S : ISampleGener
     return true;
 }
 
-float3 evalDirectLighting<EmissiveSampler : IEmissiveLightSampler, MaterialInstance : IMaterialInstance>(
+float3 evalDirectLighting<EmissiveSampler : IEmissiveLightSampler, MaterialInstance : IMaterialInstance, S : ISampleGenerator>(
     EnvMapSampler envMapSampler, EmissiveSampler emissiveSampler,
-    const ShadingData sd, const MaterialInstance mi, bool useMis, inout SampleGenerator state)
+    const ShadingData sd, const MaterialInstance mi, bool useMis, inout S state)
 {
     DirectLightSample sample;
     if (!sampleDirectLight(envMapSampler, emissiveSampler, sd, mi.getProperties(sd), state, sample))

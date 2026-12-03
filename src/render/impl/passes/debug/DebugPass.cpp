@@ -1,6 +1,7 @@
 #include "render/impl/passes/debug/DebugPass.h"
 
 #include "render/GpuScene.h"
+#include "render/RhiUtils.h"
 #include "render/graph/RenderPassSettings.h"
 
 #include <slang-rhi/shader-cursor.h>
@@ -42,11 +43,10 @@ DebugPass::DebugPass(rhi::ComPtr<rhi::IDevice> device) :
     RenderPass(
         std::move(device),
         {
-            .type = kType,
+            .type  = kType,
             .ports = kPorts,
-            .settings = pass_settings::bind<
-                &DebugPass::showAnalyticLights, &RenderPassOptions::showAnalyticLights, &DebugPass::drawSettings
-            >(),
+            .settings =
+                pass_settings::bind<&DebugPass::showAnalyticLights, &DebugPass::drawSettings>("showAnalyticLights"),
         }
     )
 {
@@ -68,7 +68,7 @@ void DebugPass::compile(RenderContext* context, const CompileData& compileData)
     desc.rasterizer.scissorEnable = true;
     desc.depthStencil.depthTestEnable = false;
     desc.depthStencil.depthWriteEnable = false;
-    rhiCheck(mpDevice->createRenderPipeline(desc, pipeline.writeRef()));
+    rhiCheck(device->createRenderPipeline(desc, pipeline.writeRef()));
 }
 
 void DebugPass::execute(RenderContext* context, const RenderData& renderData)
@@ -80,10 +80,10 @@ void DebugPass::execute(RenderContext* context, const RenderData& renderData)
         output, kColorSubresource, {}, renderData.getTexture(kSource), kColorSubresource, {}, extent
     );
 
-    if (!showAnalyticLights || !mpScene || mpScene->analyticLightCount() == 0)
+    if (!showAnalyticLights || !scene || scene->analyticLightCount() == 0)
         return;
 
-    auto* tlas = mpScene->prepareRayTracing(commands);
+    auto* tlas = scene->prepareRayTracing(commands);
     const auto view = output->getDefaultView();
     CHECK(view);
     rhi::RenderPassColorAttachment color{.view = view, .loadOp = rhi::LoadOp::Load};
@@ -92,9 +92,9 @@ void DebugPass::execute(RenderContext* context, const RenderData& renderData)
     auto* object = pass->bindPipeline(pipeline);
     CHECK(object);
 
-    mpScene->bindSceneData(*object, tlas);
+    scene->bindSceneData(*object, tlas);
     rhiCheck(rhi::ShaderCursor(object)[kVBuffer].setBinding(renderData.getTexture(kVBuffer)));
     pass->setRenderState(fullscreenState(extent));
-    pass->draw({.vertexCount = kMarkerVertexCount, .instanceCount = mpScene->analyticLightCount()});
+    pass->draw({.vertexCount = kMarkerVertexCount, .instanceCount = scene->analyticLightCount()});
     pass->end();
 }
