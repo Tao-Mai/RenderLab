@@ -14,13 +14,11 @@
 
 void GpuScene::init(
     rhi::IDevice&          targetDevice,
-    const AssetManager&    targetAssets,
     RenderResourceManager& targetResources,
     ShaderManager&         targetShaders
 )
 {
     device    = &targetDevice;
-    assets    = &targetAssets;
     resources = &targetResources;
     shaders   = &targetShaders;
 
@@ -31,6 +29,7 @@ void GpuScene::init(
 
 void GpuScene::clearSceneState()
 {
+    firstUpdate = true;
     environmentMapId.reset();
     environment = nullptr;
     draws.clear();
@@ -42,7 +41,6 @@ void GpuScene::clearSceneState()
     previousCamera.reset();
     cameraExtent         = {0, 0};
     cameraData           = {};
-    lightCount           = 0;
     geometryBuffersDirty = true;
     instanceBuffersDirty = true;
     hasPrevWorldMatrices = false;
@@ -51,7 +49,6 @@ void GpuScene::clearSceneState()
 
 void GpuScene::reset()
 {
-    generation = 0;
     clearSceneState();
     materialTable.reset();
     analytic.reset();
@@ -61,7 +58,6 @@ void GpuScene::reset()
 
 void GpuScene::shutdown() noexcept
 {
-    generation = 0;
     clearSceneState();
     vertexBuffer.setNull();
     indexBuffer.setNull();
@@ -74,24 +70,20 @@ void GpuScene::shutdown() noexcept
     analytic.shutdown();
     materialTable.shutdown();
     device    = nullptr;
-    assets    = nullptr;
     resources = nullptr;
     shaders   = nullptr;
 }
 
 SceneUpdateFlags GpuScene::update(
-    const Scene& source, uint64_t sceneGeneration, glm::uvec2 extent, rhi::ICommandEncoder& commands
+    const Scene& source, glm::uvec2 extent, rhi::ICommandEncoder& commands
 )
 {
-    auto updates = SceneUpdateFlags::None;
-    if (generation != sceneGeneration)
+    auto updates = updateObjects(source.objects, commands);
+    if (firstUpdate)
     {
-        reset();
-        generation = sceneGeneration;
-        updates    = SceneUpdateFlags::Scene | SceneUpdateFlags::Geometry | SceneUpdateFlags::Materials;
+        updates |= SceneUpdateFlags::Scene | SceneUpdateFlags::Geometry | SceneUpdateFlags::Materials;
+        firstUpdate = false;
     }
-
-    updates |= updateObjects(source.objects, commands);
 
     if (analytic.update(source.analyticLights, *device, commands))
         updates |= SceneUpdateFlags::AnalyticLights;
@@ -102,36 +94,13 @@ SceneUpdateFlags GpuScene::update(
     if (materialTable.upload(commands))
         updates |= SceneUpdateFlags::Materials;
 
-    return updates | updateGlobals(source.camera, extent);
+    return updates | updateCamera(source.camera, extent);
 }
 
-SceneUpdateFlags GpuScene::updateObjects(std::span<const Object> objects, rhi::ICommandEncoder& commands)
+GpuScene::ObjectDiff GpuScene::rebuildDraws(
+    std::span<const Object> objects, bool resolveMaterials, bool meshLayoutChanged, rhi::ICommandEncoder& commands
+)
 {
-    hasPrevWorldMatrices = false;
-
-    const auto meshRevision     = assets->contentRevision<MeshAsset>();
-    const auto materialRevision = std::max({
-        assets->contentRevision<StandardMaterial>(),
-        assets->contentRevision<TextureAsset>(),
-        assets->contentRevision<SamplerAsset>(),
-    });
-
-    const bool objectMeshesChanged =
-        !std::ranges::equal(objects, previousObjects, {}, &Object::meshId, &Object::meshId);
-    const bool objectInstancesChanged = objectMeshesChanged ||
-        !std::ranges::equal(objects, previousObjects, {}, &Object::transform, &Object::transform);
-    const bool meshLayoutChanged = meshAssetRevision != meshRevision || objectMeshesChanged;
-    const bool resolveMaterials  = meshLayoutChanged || materialAssetRevision != materialRevision;
-
-    if (!objectInstancesChanged && !resolveMaterials)
-        return SceneUpdateFlags::None;
-
-    if (objectInstancesChanged && !meshLayoutChanged && !objectModels.empty())
-    {
-        uploadBuffer(*device, commands, prevWorldMatrixBuffer, std::as_bytes(std::span{objectModels}));
-        hasPrevWorldMatrices = true;
-    }
-
     const auto previousEmissionRevision = materialTable.emissionRevision();
     const auto previousDrawCount        = draws.size();
     objectModels.clear();
@@ -139,14 +108,12 @@ SceneUpdateFlags GpuScene::updateObjects(std::span<const Object> objects, rhi::I
 
     size_t              drawIndex = 0;
     std::optional<Aabb> bounds;
-    bool                meshSetChanged          = meshLayoutChanged;
-    bool                geometryChanged         = false;
-    bool                materialBindingsChanged = false;
-    bool                opacityChanged          = false;
+    ObjectDiff          diff{.meshSetChanged = meshLayoutChanged};
 
+    auto& assets = AssetManager::get();
     for (const auto& object : objects)
     {
-        const auto& asset = assets->get(object.meshId);
+        const auto& asset = assets.get(object.meshId);
         if (asset.submeshes.empty())
             continue;
 
@@ -154,10 +121,7 @@ SceneUpdateFlags GpuScene::updateObjects(std::span<const Object> objects, rhi::I
         const auto  model       = object.transform.matrix();
         const auto  worldBounds = asset.bounds.transformed(model);
         if (bounds)
-        {
-            bounds->min = glm::min(bounds->min, worldBounds.min);
-            bounds->max = glm::max(bounds->max, worldBounds.max);
-        }
+            bounds->expand(worldBounds);
         else
             bounds = worldBounds;
 
@@ -168,8 +132,7 @@ SceneUpdateFlags GpuScene::updateObjects(std::span<const Object> objects, rhi::I
         {
             const bool added         = drawIndex >= previousDrawCount;
             auto&      draw          = added ? draws.emplace_back() : draws[drawIndex];
-            const auto materialIndex = resolveMaterials ? materialTable.resolve(submesh.materialId, *assets)
-                                                        : draw.materialIndex;
+            const auto materialIndex = resolveMaterials ? materialTable.resolve(submesh.materialId) : draw.materialIndex;
             const bool isOpaque      = materialTable.data(materialIndex).alphaMode == kAlphaModeOpaque;
 
             const bool placementChanged = added || draw.mesh != &mesh || draw.firstIndex != submesh.firstIndex ||
@@ -180,10 +143,10 @@ SceneUpdateFlags GpuScene::updateObjects(std::span<const Object> objects, rhi::I
                  materialTable.info(materialIndex).emissive))
                 emissive.invalidate();
 
-            meshSetChanged |= added || draw.mesh != &mesh;
-            geometryChanged |= placementChanged;
-            materialBindingsChanged |= bindingChanged;
-            opacityChanged |= added || draw.isOpaque != isOpaque;
+            diff.meshSetChanged |= added || draw.mesh != &mesh;
+            diff.geometryChanged |= placementChanged;
+            diff.materialBindingsChanged |= bindingChanged;
+            diff.opacityChanged |= added || draw.isOpaque != isOpaque;
             draw = {
                 .mesh          = &mesh,
                 .asset         = &asset,
@@ -205,13 +168,47 @@ SceneUpdateFlags GpuScene::updateObjects(std::span<const Object> objects, rhi::I
     if (drawIndex != previousDrawCount || materialTable.emissionRevision() != previousEmissionRevision)
         emissive.invalidate();
 
-    geometryChanged |= drawIndex != previousDrawCount;
-    const bool drawLayoutChanged = meshSetChanged || drawIndex != previousDrawCount;
-    geometryBuffersDirty |= drawLayoutChanged;
-    hasPrevWorldMatrices &= !drawLayoutChanged;
-    instanceBuffersDirty |= geometryChanged || materialBindingsChanged;
+    diff.geometryChanged |= drawIndex != previousDrawCount;
+    diff.meshSetChanged |= drawIndex != previousDrawCount;
 
-    if (geometryChanged || opacityChanged)
+    return diff;
+}
+
+SceneUpdateFlags GpuScene::updateObjects(std::span<const Object> objects, rhi::ICommandEncoder& commands)
+{
+    hasPrevWorldMatrices = false;
+
+    auto& assets = AssetManager::get();
+    const auto meshRevision     = assets.contentRevision<MeshAsset>();
+    const auto materialRevision = std::max({
+        assets.contentRevision<StandardMaterial>(),
+        assets.contentRevision<TextureAsset>(),
+        assets.contentRevision<SamplerAsset>(),
+    });
+
+    const bool objectMeshesChanged =
+        !std::ranges::equal(objects, previousObjects, {}, &Object::meshId, &Object::meshId);
+    const bool objectInstancesChanged = objectMeshesChanged ||
+        !std::ranges::equal(objects, previousObjects, {}, &Object::transform, &Object::transform);
+    const bool meshLayoutChanged = meshAssetRevision != meshRevision || objectMeshesChanged;
+    const bool resolveMaterials  = meshLayoutChanged || materialAssetRevision != materialRevision;
+
+    if (!objectInstancesChanged && !resolveMaterials)
+        return SceneUpdateFlags::None;
+
+    if (objectInstancesChanged && !meshLayoutChanged && !objectModels.empty())
+    {
+        uploadBuffer(*device, commands, prevWorldMatrixBuffer, std::as_bytes(std::span{objectModels}));
+        hasPrevWorldMatrices = true;
+    }
+
+    const auto diff = rebuildDraws(objects, resolveMaterials, meshLayoutChanged, commands);
+
+    geometryBuffersDirty |= diff.meshSetChanged;
+    hasPrevWorldMatrices &= !diff.meshSetChanged;
+    instanceBuffersDirty |= diff.geometryChanged || diff.materialBindingsChanged;
+
+    if (diff.geometryChanged || diff.opacityChanged)
         acceleration.invalidate();
 
     if (objectInstancesChanged)
@@ -220,9 +217,9 @@ SceneUpdateFlags GpuScene::updateObjects(std::span<const Object> objects, rhi::I
     materialAssetRevision = materialRevision;
 
     auto updates = SceneUpdateFlags::None;
-    if (geometryChanged)
+    if (diff.geometryChanged)
         updates |= SceneUpdateFlags::Geometry;
-    if (materialBindingsChanged)
+    if (diff.materialBindingsChanged)
         updates |= SceneUpdateFlags::Materials | SceneUpdateFlags::MaterialBindings;
 
     return updates;
@@ -239,7 +236,7 @@ bool GpuScene::updateEnvironment(const Scene& source, rhi::ICommandEncoder& comm
     return true;
 }
 
-SceneUpdateFlags GpuScene::updateGlobals(const Camera& camera, glm::uvec2 extent)
+SceneUpdateFlags GpuScene::updateCamera(const Camera& camera, glm::uvec2 extent)
 {
     const auto aspect                 = float(extent.x) / float(extent.y);
     const bool resetHistory           = !previousCamera || cameraExtent != extent;
@@ -269,7 +266,6 @@ SceneUpdateFlags GpuScene::updateGlobals(const Camera& camera, glm::uvec2 extent
     // Advance every frame, including the first stationary frame after camera motion.
     cameraData.prevViewProjMat = resetHistory ? cameraData.viewProjMat : previousViewProjection;
     cameraData.prevPosW        = resetHistory ? cameraData.posW : previousPosition;
-    lightCount                 = static_cast<uint32_t>(analytic.data().size());
 
     return cameraChanged ? SceneUpdateFlags::Camera : SceneUpdateFlags::None;
 }
@@ -304,9 +300,8 @@ void GpuScene::prepareEmissiveLights(rhi::ICommandEncoder& commands)
 void GpuScene::uploadGeometryBuffers(rhi::ICommandEncoder& commands)
 {
     meshSpans.clear();
-    std::vector<const GpuMesh*> uniqueMeshes;
-    uint32_t                    totalVertices = 0;
-    uint32_t                    totalIndices  = 0;
+    uint32_t totalVertices = 0;
+    uint32_t totalIndices  = 0;
 
     for (const auto& draw : draws)
     {
@@ -315,49 +310,37 @@ void GpuScene::uploadGeometryBuffers(rhi::ICommandEncoder& commands)
             continue;
 
         it->second = {
-            .geometryID   = static_cast<uint32_t>(uniqueMeshes.size()),
+            .geometryID   = static_cast<uint32_t>(meshSpans.size() - 1),
             .vbOffset     = totalVertices,
             .ibBaseOffset = totalIndices,
         };
-        uniqueMeshes.push_back(draw.mesh);
         totalVertices += draw.mesh->vertexCount();
         totalIndices += draw.mesh->indexCount();
     }
 
     const auto usage = rhi::BufferUsage::ShaderResource | rhi::BufferUsage::CopyDestination;
+    vertexBuffer     = createBuffer(*device, uint64_t(std::max(totalVertices, 1u)) * sizeof(Vertex), usage);
+    indexBuffer      = createBuffer(*device, uint64_t(std::max(totalIndices, 1u)) * sizeof(uint32_t), usage);
 
-    rhi::BufferDesc vertexDesc;
-    vertexDesc.size  = uint64_t(std::max(totalVertices, 1u)) * sizeof(Vertex);
-    vertexDesc.usage = usage;
-    rhiCheck(device->createBuffer(vertexDesc, nullptr, vertexBuffer.writeRef()));
-
-    rhi::BufferDesc indexDesc;
-    indexDesc.size  = uint64_t(std::max(totalIndices, 1u)) * sizeof(uint32_t);
-    indexDesc.usage = usage;
-    rhiCheck(device->createBuffer(indexDesc, nullptr, indexBuffer.writeRef()));
-
-    if (uniqueMeshes.empty())
+    if (meshSpans.empty())
         return;
 
-    for (const GpuMesh* mesh : uniqueMeshes)
+    for (const auto& [mesh, span] : meshSpans)
     {
-        const auto& span = meshSpans.at(mesh);
-        if (mesh->vertexCount() > 0)
-            commands.copyBuffer(
-                vertexBuffer,
-                uint64_t(span.vbOffset) * sizeof(Vertex),
-                mesh->vertices(),
-                0,
-                uint64_t(mesh->vertexCount()) * sizeof(Vertex)
-            );
-        if (mesh->indexCount() > 0)
-            commands.copyBuffer(
-                indexBuffer,
-                uint64_t(span.ibBaseOffset) * sizeof(uint32_t),
-                mesh->indices(),
-                0,
-                uint64_t(mesh->indexCount()) * sizeof(uint32_t)
-            );
+        commands.copyBuffer(
+            vertexBuffer,
+            uint64_t(span.vbOffset) * sizeof(Vertex),
+            mesh->vertices(),
+            0,
+            uint64_t(mesh->vertexCount()) * sizeof(Vertex)
+        );
+        commands.copyBuffer(
+            indexBuffer,
+            uint64_t(span.ibBaseOffset) * sizeof(uint32_t),
+            mesh->indices(),
+            0,
+            uint64_t(mesh->indexCount()) * sizeof(uint32_t)
+        );
     }
     commands.globalBarrier();
 }
@@ -419,7 +402,7 @@ void GpuScene::bindSceneData(rhi::IShaderObject& object, rhi::IAccelerationStruc
     scene["vertices"]                      = vertexBuffer.get();
     scene["indexData"]                     = indexBuffer.get();
     materialTable.bind(object, scene["materials"]);
-    scene["lightCount"]                    = lightCount;
+    scene["lightCount"]                    = analyticLightCount();
     scene["lights"]                        = analytic.buffer();
     emissive.bind(scene["lightCollection"]);
     scene["camera"]["data"]                = cameraData;

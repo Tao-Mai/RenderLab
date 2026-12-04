@@ -1,11 +1,12 @@
 #pragma once
 
-#include <cstdint>
+#include <slang-rhi.h>
 
-inline constexpr char kRenderPassRefreshFlags[] = "_refreshFlags";
+#include <cstdint>
 
 enum class RenderPassRefreshFlags : uint32_t
 {
     None                 = 0,
     RenderOptionsChanged = 1 << 1,
 };
+SLANG_RHI_ENUM_CLASS_OPERATORS(RenderPassRefreshFlags);

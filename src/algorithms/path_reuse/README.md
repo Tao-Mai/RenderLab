@@ -8,7 +8,7 @@
 ## 使用
 
 在 `Render graph` 选择 **Path Reuse**，或将 `config/config.json` 的 `renderer.graph` 设为 `PathReuse`。
-算法参数保存在 `renderer.graphs.pathReuse.passes.pathReuse`。Graph 为
+算法参数保存在 `renderer.graphs.PathReuse.passes.pathReuse`。Graph 为
 `VBufferPass -> PathReusePass -> Accumulate -> 后处理/Debug`，沿用现有 HDR 与后处理配置。
 
 | 参数 | 默认值 | 含义 |

@@ -6,43 +6,40 @@
 #include "editor/EditorUi.h"
 
 #include <cstdint>
-#include <functional>
-#include <memory>
 #include <optional>
 #include <slang-rhi.h>
 
-class Editor : private NonCopyable
+struct SurfaceFrame;
+
+class Editor final : private NonCopyable
 {
 public:
-    struct Frame
+    [[nodiscard]] static Editor& get()
     {
-        rhi::Viewport viewport;
-        std::function<void(rhi::IRenderPassEncoder&, uint32_t)> recordUi;
-    };
+        static Editor instance;
 
-    Editor() = default;
-    ~Editor();
+        return instance;
+    }
 
     void init();
-    void refreshUi();
-    [[nodiscard]] bool resizeWindowForLayout();
     void tick(float deltaTime);
     EditorCamera& camera() { return *editorCamera; }
     void shutdown() noexcept;
-    void applySceneSwitch();
 
-    [[nodiscard]] Frame buildFrame();
+    void render(const SurfaceFrame& frame);
 
 private:
-    std::unique_ptr<EditorCamera> editorCamera;
-    EditorBackend backend;
-    EditorUI ui;
-    bool windowHasObjectList = false;
-    std::optional<Scene::ID> pendingSceneId;
+    Editor() = default;
+    ~Editor() = default;
+
+    std::optional<EditorCamera> editorCamera;
+    EditorBackend               backend;
+    std::optional<EditorUI>     ui;
+    std::optional<Scene::ID>    pendingSceneId;
 
 #ifdef _WIN32
     void* previousImeContext = nullptr;
 #endif
 
-    void initBackend();
+    void onWindowResized(int width, int height);
 };

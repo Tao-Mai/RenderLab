@@ -24,7 +24,7 @@ void validateMutateLayout(rhi::IShaderProgram& program)
 }
 }  // namespace
 
-PssMltPass::PssMltPass(rhi::ComPtr<rhi::IDevice> device, bool accumulate) :
+PssMltPass::PssMltPass(rhi::ComPtr<rhi::IDevice> device) :
     RenderPass(
         std::move(device),
         {
@@ -33,8 +33,7 @@ PssMltPass::PssMltPass(rhi::ComPtr<rhi::IDevice> device, bool accumulate) :
                 pass_settings::bind<&PssMltPass::settings, &PssMltPass::drawSettings, &PssMltPass::onSettingsChanged>(
                     "pssMlt"
                 ),
-        },
-        1
+        }
     ),
     bootstrapProgram(
         *this->device, {.source = "algorithms/pssmlt/shaders/bootstrap.slang"}, {{"SAMPLE_GENERATOR_TYPE", "1"}}
@@ -49,17 +48,17 @@ PssMltPass::PssMltPass(rhi::ComPtr<rhi::IDevice> device, bool accumulate) :
         {{"SAMPLE_GENERATOR_TYPE", "1"}}
     ),
     normalizeProgram(*this->device, {.source = "algorithms/pssmlt/shaders/normalize.slang"}),
-    resolveProgram(*this->device, {.source = "algorithms/pssmlt/shaders/resolve.slang"}),
-    accumulate(accumulate)
+    resolveProgram(*this->device, {.source = "algorithms/pssmlt/shaders/resolve.slang"})
 {
 }
 
 bool PssMltPass::drawSettings(
-    Gui::Widgets& widgets, PssMltSettings& edited, const PssMltPass& pass, const PassEditorContext&
+    Gui::Widgets& widgets, PssMltSettings& edited, const PssMltPass& pass
 )
 {
-    widgets.text(std::format("Accumulated mutation frames: {}", pass.accumulate ? pass.frameIndex : 1));
-    bool changed = widgets.slider("Max indirect bounces", edited.maxBounces, 0u, PssMltSettings::kMaxBounces);
+    widgets.text(std::format("Accumulated mutation frames: {}", pass.settings.accumulate ? pass.frameIndex : 1));
+    bool changed = widgets.checkbox("Accumulate samples", edited.accumulate);
+    changed |= widgets.slider("Max indirect bounces", edited.maxBounces, 0u, PssMltSettings::kMaxBounces);
     changed |= widgets.checkbox("Russian roulette", edited.useRussianRoulette);
     changed |= widgets.slider("Chains", edited.chainCount, 1u, PssMltSettings::kMaxChains);
     changed |= widgets.slider("Bootstrap samples", edited.bootstrapSamples, 1u, PssMltSettings::kMaxBootstrapSamples);
@@ -228,7 +227,7 @@ void PssMltPass::execute(RenderContext* context, const RenderData& data)
             var.bindTextures(data, {"color", "sampleDensity"});
             var["params"]["frameDim"]      = data.getDefaultTextureDims();
             var["params"]["mutationCount"] = float(settings.chainCount) * settings.mutationsPerFrame;
-            var["params"]["sampleWeight"]  = accumulate ? 1.0f / float(frameIndex + 1u) : 1.0f;
+            var["params"]["sampleWeight"]  = settings.accumulate ? 1.0f / float(frameIndex + 1u) : 1.0f;
         }
     );
     ++frameIndex;

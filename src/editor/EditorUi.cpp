@@ -1,18 +1,14 @@
 #include "editor/EditorUi.h"
 
 #include "asset/AssetManager.h"
-#include "core/Context.h"
+#include "core/Config.h"
 #include "editor/Editor.h"
 #include "editor/Gui.h"
-#include "editor/PassEditor.h"
 #include "render/Renderer.h"
 #include "scene/SceneManager.h"
 
 #include <algorithm>
-#include <cmath>
 #include <format>
-#include <glm/common.hpp>
-#include <glm/vec2.hpp>
 #include <imgui.h>
 #include <imgui_internal.h>
 #include <string_view>
@@ -26,14 +22,14 @@ constexpr float kHierarchyWidthRatio  = 0.23f;
 
 constexpr double kFpsUpdateIntervalSeconds = 0.5;
 
-std::optional<Scene::ID> drawSceneSelector(const Scene::ID& current)
+std::optional<Scene::ID> drawSceneSelector()
 {
+    const auto& current = SceneManager::get().scene().id;
     std::optional<Scene::ID> chosen;
     ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x);
     if (ImGui::BeginCombo("##Scene", current.c_str()))
     {
-
-        const auto& assets = *context().assetManager;
+        auto& assets = AssetManager::get();
         const auto rawSceneIds = assets.ids<Scene>();
         std::vector<Scene::ID> sceneIds(rawSceneIds.begin(), rawSceneIds.end());
         std::ranges::sort(sceneIds, {}, &Scene::ID::value);
@@ -54,9 +50,11 @@ std::optional<Scene::ID> drawSceneSelector(const Scene::ID& current)
     return chosen;
 }
 
-void drawSceneLayers(const Scene& scene)
+void drawSceneLayers()
 {
-    const auto& assets = *context().assetManager;
+    auto& sceneManager = SceneManager::get();
+    auto& assets = AssetManager::get();
+    const auto& scene = sceneManager.scene();
     std::vector<const SceneLayer*> layers;
     for (const auto& id : assets.ids<SceneLayer>())
     {
@@ -72,7 +70,6 @@ void drawSceneLayers(const Scene& scene)
         return std::pair{layer->analyticLights.size(), std::string_view{layer->name}};
     });
 
-    auto& sceneManager = *context().sceneManager;
     ImGui::SeparatorText("Scene layer");
     if (!scene.defaultLayer && ImGui::RadioButton("No layer", sceneManager.layerId().empty()))
         sceneManager.setLayer({});
@@ -85,27 +82,28 @@ void drawSceneLayers(const Scene& scene)
     }
 }
 
-void drawCamera(const Scene& scene)
+void drawCamera()
 {
     if (!ImGui::CollapsingHeader("Camera", ImGuiTreeNodeFlags_DefaultOpen))
         return;
 
-    auto& sceneManager = *context().sceneManager;
+    auto& sceneManager = SceneManager::get();
     if (ImGui::Button("Capture"))
         sceneManager.captureCamera();
     ImGui::SetItemTooltip("Add a camera capture to this scene and use it the next time the scene is loaded.");
 
     ImGui::SameLine();
-    ImGui::BeginDisabled(scene.cameraCaptures.empty());
+    const auto& captures = sceneManager.scene().cameraCaptures;
+    ImGui::BeginDisabled(captures.empty());
     if (ImGui::BeginCombo("Load", "Select capture"))
     {
-        for (std::size_t captureIndex = scene.cameraCaptures.size(); captureIndex-- > 0;)
+        for (std::size_t captureIndex = captures.size(); captureIndex-- > 0;)
         {
             const auto label = std::format("Capture {}", captureIndex + 1);
             if (ImGui::Selectable(label.c_str()))
             {
                 sceneManager.loadCamera(captureIndex);
-                context().editor->camera().resetNavigation();
+                Editor::get().camera().resetNavigation();
             }
         }
         ImGui::EndCombo();
@@ -114,13 +112,6 @@ void drawCamera(const Scene& scene)
     ImGui::SetItemTooltip("Restore a camera capture from this scene. Most recent first.");
 }
 }  // namespace
-
-int EditorUI::objectListInset(int windowWidth)
-{
-    if (hierarchyWidth == 0.0f)
-        hierarchyWidth = std::floor(static_cast<float>(windowWidth) * kHierarchyWidthRatio);
-    return static_cast<int>(std::lround(hierarchyWidth + ImGui::GetStyle().DockingSeparatorSize));
-}
 
 void EditorUI::beginFrame(bool showObjectList)
 {
@@ -135,116 +126,35 @@ void EditorUI::beginFrame(bool showObjectList)
         fpsFrameCount = 0;
     }
 
-    const ImGuiViewport* viewport = ImGui::GetMainViewport();
-    const glm::vec2      framebufferScale{io.DisplayFramebufferScale.x, io.DisplayFramebufferScale.y};
+    const auto* viewport = ImGui::GetMainViewport();
+    constexpr auto kDockFlags = ImGuiDockNodeFlags_PassthruCentralNode | ImGuiDockNodeFlags_NoDockingOverCentralNode;
+    const ImGuiID dockspace = ImGui::DockSpaceOverViewport(0, viewport, kDockFlags);
+    if (editorDockId && showObjectList == (hierarchyDockId != 0))
+        return;
 
-    const ImGuiStyle& style          = ImGui::GetStyle();
-    const float       separator      = style.DockingSeparatorSize;
-    const float       squareWidth    = std::floor(viewport->WorkSize.y * framebufferScale.y / framebufferScale.x);
-    const auto        fitPanelWidths = [&](float hierarchyWidth, float editorWidth)
+    ImGui::DockBuilderRemoveNode(dockspace);
+    ImGui::DockBuilderAddNode(dockspace, ImGuiDockNodeFlags_DockSpace | kDockFlags);
+    ImGui::DockBuilderSetNodeSize(dockspace, viewport->WorkSize);
+    ImGuiID center;
+    editorDockId = ImGui::DockBuilderSplitNode(dockspace, ImGuiDir_Right, kEditorWidthRatio, nullptr, &center);
+    ImGui::DockBuilderDockWindow("Editor", editorDockId);
+    hierarchyDockId = 0;
+    if (showObjectList)
     {
-        const float availableWidth = std::max(viewport->WorkSize.x - 2.0f * separator, 1.0f);
-        const float minimumWidth   = std::min(style.WindowMinSize.x, availableWidth / 3.0f);
-        const float sceneWidth     = std::min(squareWidth, availableWidth - 2.0f * minimumWidth);
-        const float panelWidth     = availableWidth - sceneWidth;
-        const float adjustment     = (panelWidth - hierarchyWidth - editorWidth) * 0.5f;
-        hierarchyWidth = std::floor(std::clamp(hierarchyWidth + adjustment, minimumWidth, panelWidth - minimumWidth));
-        return std::pair{hierarchyWidth, panelWidth - hierarchyWidth};
-    };
-
-    const bool rebuildLayout = editorDockId == 0 || showObjectList != (hierarchyDockId != 0);
-    // Keep the scene square when both side panels share the remaining width.
-    if (!rebuildLayout && showObjectList)
-    {
-        const auto* hierarchyNode = ImGui::DockBuilderGetNode(hierarchyDockId);
-        const auto* editorNode    = ImGui::DockBuilderGetNode(editorDockId);
-
-        const auto [hierarchyWidth, editorWidth] = fitPanelWidths(hierarchyNode->SizeRef.x, editorNode->SizeRef.x);
-        ImGui::DockBuilderSetNodeSize(hierarchyDockId, {hierarchyWidth, viewport->WorkSize.y});
-        ImGui::DockBuilderSetNodeSize(editorDockId, {editorWidth, viewport->WorkSize.y});
+        hierarchyDockId = ImGui::DockBuilderSplitNode(center, ImGuiDir_Left, kHierarchyWidthRatio, nullptr, nullptr);
+        ImGui::DockBuilderDockWindow("Scene Objects", hierarchyDockId);
     }
-
-    const ImGuiDockNodeFlags dockFlags =
-        ImGuiDockNodeFlags_PassthruCentralNode | ImGuiDockNodeFlags_NoDockingOverCentralNode;
-    const ImGuiID dockspaceId = ImGui::DockSpaceOverViewport(0, viewport, dockFlags);
-
-    if (rebuildLayout)
-    {
-        ImGui::DockBuilderRemoveNode(dockspaceId);
-        ImGui::DockBuilderAddNode(
-            dockspaceId,
-            static_cast<ImGuiDockNodeFlags>(ImGuiDockNodeFlags_DockSpace) | ImGuiDockNodeFlags_PassthruCentralNode
-        );
-        ImGui::DockBuilderSetNodeSize(dockspaceId, viewport->WorkSize);
-
-        const float availableWidth       = std::max(viewport->WorkSize.x - separator, 1.0f);
-        const float minimumWidth         = std::min(style.WindowMinSize.x, availableWidth * 0.5f);
-        const float previousWidth        = centerWidth + editorWidth;
-        const float preferredEditorWidth = std::max(availableWidth - squareWidth, availableWidth * kEditorWidthRatio);
-        float rightWidth = previousWidth > 0.0f ? availableWidth * editorWidth / previousWidth : preferredEditorWidth;
-        rightWidth       = std::clamp(rightWidth, minimumWidth, availableWidth - minimumWidth);
-        float leftWidth  = 0.0f;
-        if (showObjectList)
-        {
-            const float preferredHierarchyWidth =
-                hierarchyWidth > 0.0f ? hierarchyWidth : (availableWidth - rightWidth) * kHierarchyWidthRatio;
-            const auto widths =
-                fitPanelWidths(preferredHierarchyWidth, previousWidth > 0.0f ? editorWidth : rightWidth);
-            leftWidth  = widths.first;
-            rightWidth = widths.second;
-        }
-        ImGuiID centerDockId = dockspaceId;
-        editorDockId         = ImGui::DockBuilderSplitNode(
-            centerDockId,
-            ImGuiDir_Right,
-            rightWidth / availableWidth,
-            nullptr,
-            &centerDockId
-        );
-        ImGui::DockBuilderSetNodeSize(editorDockId, {rightWidth, viewport->WorkSize.y});
-        ImGui::DockBuilderDockWindow("Editor", editorDockId);
-        const float remainingWidth = availableWidth - rightWidth;
-        ImGui::DockBuilderSetNodeSize(centerDockId, {remainingWidth, viewport->WorkSize.y});
-        hierarchyDockId = 0;
-        if (showObjectList)
-        {
-            hierarchyDockId = ImGui::DockBuilderSplitNode(
-                centerDockId,
-                ImGuiDir_Left,
-                leftWidth / std::max(remainingWidth - separator, 1.0f),
-                nullptr,
-                nullptr
-            );
-            ImGui::DockBuilderSetNodeSize(hierarchyDockId, {leftWidth, viewport->WorkSize.y});
-            ImGui::DockBuilderDockWindow("Scene Objects", hierarchyDockId);
-        }
-        ImGui::DockBuilderFinish(dockspaceId);
-    }
-
-    if (const ImGuiDockNode* centralNode = ImGui::DockBuilderGetCentralNode(dockspaceId))
-    {
-        centerWidth = centralNode->Size.x;
-        editorWidth = ImGui::DockBuilderGetNode(editorDockId)->Size.x;
-        if (showObjectList)
-            hierarchyWidth = ImGui::DockBuilderGetNode(hierarchyDockId)->Size.x;
-
-        const glm::vec2 availablePixels{
-            std::max(centralNode->Size.x, 1.0f) * framebufferScale.x,
-            std::max(centralNode->Size.y, 1.0f) * framebufferScale.y,
-        };
-
-        // Fit and center the scene texture in a pixel-aligned square.
-        const float side = std::max(1.0f, std::floor(std::min(availablePixels.x, availablePixels.y)));
-        const glm::vec2 offset{
-            centralNode->Pos.x - viewport->Pos.x,
-            centralNode->Pos.y - viewport->Pos.y,
-        };
-        const auto origin = glm::floor(offset * framebufferScale + (availablePixels - side) * 0.5f);
-        scenePixels = {origin.x, origin.y, side, side};
-    }
+    ImGui::DockBuilderFinish(dockspace);
 }
 
-void EditorUI::drawSceneList(const Scene& scene) const
+bool EditorUI::wantsInput() const
+{
+    const auto& io = ImGui::GetIO();
+
+    return io.WantCaptureMouse || io.WantCaptureKeyboard;
+}
+
+void EditorUI::drawSceneList() const
 {
     if (!hierarchyDockId)
         return;
@@ -254,6 +164,7 @@ void EditorUI::drawSceneList(const Scene& scene) const
         ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoSavedSettings;
     if (ImGui::Begin("Scene Objects", nullptr, kWindowFlags))
     {
+        const auto& scene = SceneManager::get().scene();
         ImGui::SeparatorText("Objects");
         for (const auto& object : scene.objects)
             ImGui::TextUnformatted(object.name.c_str());
@@ -265,7 +176,7 @@ void EditorUI::drawSceneList(const Scene& scene) const
     ImGui::End();
 }
 
-std::optional<Scene::ID> EditorUI::drawControls(const Scene& scene)
+std::optional<Scene::ID> EditorUI::drawControls()
 {
     ImGui::SetNextWindowDockID(editorDockId, ImGuiCond_Always);
     constexpr ImGuiWindowFlags kEditorFlags =
@@ -273,14 +184,13 @@ std::optional<Scene::ID> EditorUI::drawControls(const Scene& scene)
     ImGui::Begin("Editor", nullptr, kEditorFlags);
     ImGui::Text("FPS: %.1f", displayedFps);
 
-    auto sceneId = drawSceneSelector(scene.id);
-    drawSceneLayers(scene);
-    auto& settings = context().config.editor;
+    auto sceneId = drawSceneSelector();
+    drawSceneLayers();
+    auto& settings = ConfigManager::get().settings.editor;
     ImGui::Checkbox("Scene objects", &settings.showSceneObjects);
-    drawCamera(scene);
+    drawCamera();
 
-    auto& renderer = *context().renderer;
-    renderer.renderUI({renderer.getDevice(), scene.camera});
+    Renderer::get().renderUI();
 
     ImGui::End();
 
@@ -288,19 +198,3 @@ std::optional<Scene::ID> EditorUI::drawControls(const Scene& scene)
 }
 
 void EditorUI::endFrame() { ImGui::Render(); }
-
-bool EditorUI::wantsInput() const
-{
-    if (!ImGui::GetCurrentContext())
-    {
-        return false;
-    }
-    const ImGuiIO& io = ImGui::GetIO();
-    return io.WantCaptureMouse || io.WantCaptureKeyboard;
-}
-
-void EditorUI::resetLayout()
-{
-    editorDockId    = 0;
-    hierarchyDockId = 0;
-}

@@ -10,7 +10,8 @@
 
 namespace
 {
-constexpr char     kShaderFile[]           = "algorithms/restir/shaders/restir.slang";
+constexpr char     kTemporalShader[]       = "algorithms/restir/DI/temporal.slang";
+constexpr char     kSpatialShader[]        = "algorithms/restir/DI/spatial.slang";
 constexpr char     kVBuffer[]              = "vbuffer";
 constexpr char     kColor[]                = "color";
 constexpr char     kOutputImage[]          = "outputImage";
@@ -23,16 +24,19 @@ constexpr uint32_t kReservoirStride        = 32;
 constexpr uint32_t kMaxRayPayloadSize      = 4 * sizeof(uint32_t);
 constexpr uint32_t kMaxRayRecursion        = 1;
 constexpr uint32_t kUniformSampleGenerator = 1;
-constexpr uint32_t kTemporalPass           = 0;
-constexpr uint32_t kSpatialPass            = 1;
 
 constexpr rhi::SubresourceRange kVBufferSubresource{.layer = 0, .layerCount = 1, .mip = 0, .mipCount = 1};
 
-void validateShaderLayout(rhi::IShaderProgram& program)
+void validateReservoirLayout(rhi::IShaderProgram& program)
 {
     const ShaderLayout layout(program);
-    CHECK(layout.storageImageFormat(kOutputImage) == kOutputFormat);
     CHECK(layout.typeStride("Reservoir") == kReservoirStride);
+}
+
+void validateSpatialLayout(rhi::IShaderProgram& program)
+{
+    validateReservoirLayout(program);
+    CHECK(ShaderLayout(program).storageImageFormat(kOutputImage) == kOutputFormat);
 }
 }  // namespace
 
@@ -48,7 +52,7 @@ RenderPassReflection RestirPathTracerPass::reflect(const ResourceCache::DefaultP
     RenderPassReflection reflection;
     reflection.addTextureInput(kVBuffer, rhi::Format::Undefined, rhi::TextureUsage::CopySource);
     reflection.addColorOutput(kColor, kOutputFormat);
-    reflection.addBuffer(kTemporalReservoirs, pixelCount, kReservoirStride, rhi::BufferUsage::UnorderedAccess);
+    reflection.addBuffer(kTemporalReservoirs, pixelCount, kReservoirStride);
     reflection.addBuffer(
         kReservoirHistory,
         pixelCount,
@@ -78,20 +82,26 @@ void RestirPathTracerPass::compile(RenderContext*, const CompileData& compileDat
 
 void RestirPathTracerPass::setScene(GpuScene* nextScene)
 {
-    tracer.reset();
+    temporalProgram.reset();
+    spatialProgram.reset();
     sampleSeed = 0;
     scene      = nextScene;
     if (!scene)
         return;
 
     RayTracingProgram::Desc desc{
-        .source                  = kShaderFile,
+        .source                  = kTemporalShader,
         .maxRecursion            = kMaxRayRecursion,
         .maxRayPayloadSize       = kMaxRayPayloadSize,
         .maxAttributeSizeInBytes = SceneAccelerationStructures::kTriangleAttributeSize,
-        .validateLayout          = validateShaderLayout,
+        .validateLayout          = validateReservoirLayout,
     };
-    tracer.emplace(*device, std::move(desc), ShaderDefines{{"SAMPLE_GENERATOR_TYPE", std::to_string(kUniformSampleGenerator)}});
+    const ShaderDefines defines{{"SAMPLE_GENERATOR_TYPE", std::to_string(kUniformSampleGenerator)}};
+    temporalProgram.emplace(*device, desc, defines);
+
+    desc.source         = kSpatialShader;
+    desc.validateLayout = validateSpatialLayout;
+    spatialProgram.emplace(*device, std::move(desc), defines);
 }
 
 void RestirPathTracerPass::onSceneUpdates(RenderContext*, SceneUpdateFlags updates)
@@ -103,9 +113,7 @@ void RestirPathTracerPass::onSceneUpdates(RenderContext*, SceneUpdateFlags updat
 
 void RestirPathTracerPass::execute(RenderContext* context, const RenderData& renderData)
 {
-    const auto& dictionary = renderData.getDictionary();
-    const auto  refresh    = dictionary.find(kRenderPassRefreshFlags);
-    if (refresh != dictionary.end() && refresh->second != std::to_underlying(RenderPassRefreshFlags::None))
+    if (renderData.getRefreshFlags() != RenderPassRefreshFlags::None)
         sampleSeed = 0;
 
     if (!prepareSceneOrClear(*context, renderData, {kColor}))
@@ -119,33 +127,36 @@ void RestirPathTracerPass::execute(RenderContext* context, const RenderData& ren
         commands.clearTextureUint(renderData.getTexture(kPreviousVBuffer), rhi::kEntireTexture, invalidHit);
     }
 
-    const auto dims                    = renderData.getDefaultTextureDims();
-    const auto localAnalyticLightCount = scene->localAnalyticLightCount();
+    const auto dims            = renderData.getDefaultTextureDims();
+    const auto lightingDefines = scene->getLightingDefines();
+    auto*      vbuffer         = renderData.getTexture(kVBuffer);
 
-    tracer->addDefines(scene->getLightingDefines());
-    const auto bindCommon = [&](ShaderBinder& var, uint32_t spatialPass)
+    temporalProgram->addDefines(lightingDefines);
+    temporalProgram->dispatch(*context, *scene, dims, [&](ShaderBinder& var)
     {
         var["uniforms"]["sampleSeed"]              = sampleSeed;
-        var["uniforms"]["spatialPass"]             = spatialPass;
-        var["uniforms"]["localAnalyticLightCount"] = localAnalyticLightCount;
-        var[kVBuffer]                              = renderData.getTexture(kVBuffer);
+        var["uniforms"]["localAnalyticLightCount"] = scene->localAnalyticLightCount();
+        var[kVBuffer]                              = vbuffer;
         var[kPreviousVBuffer]                      = renderData.getTexture(kPreviousVBuffer);
-        var[kOutputImage]                          = renderData.getTexture(kColor);
-        var.bindBuffers(renderData, {kReservoirHistory, kTemporalReservoirs, kPreviousReservoirs});
-    };
+        var.bindBuffers(renderData, {kPreviousReservoirs, kTemporalReservoirs});
+    });
 
-    tracer->dispatch(*context, *scene, dims, [&](ShaderBinder& var) { bindCommon(var, kTemporalPass); });
-
-    // Spatial reuse reads the completed temporal reservoirs and writes a separate history buffer.
     commands.globalBarrier();
-    tracer->dispatch(*context, *scene, dims, [&](ShaderBinder& var) { bindCommon(var, kSpatialPass); });
+
+    spatialProgram->addDefines(lightingDefines);
+    spatialProgram->dispatch(*context, *scene, dims, [&](ShaderBinder& var)
+    {
+        var["uniforms"]["sampleSeed"] = sampleSeed;
+        var[kVBuffer]                 = vbuffer;
+        var[kOutputImage]             = renderData.getTexture(kColor);
+        var.bindBuffers(renderData, {kTemporalReservoirs, kReservoirHistory});
+    });
 
     auto* reservoirHistory = renderData.getBuffer(kReservoirHistory);
     commands.copyBuffer(
         renderData.getBuffer(kPreviousReservoirs), 0, reservoirHistory, 0, reservoirHistory->getDesc().size
     );
 
-    auto* vbuffer = renderData.getTexture(kVBuffer);
     commands.copyTexture(
         renderData.getTexture(kPreviousVBuffer),
         kVBufferSubresource,

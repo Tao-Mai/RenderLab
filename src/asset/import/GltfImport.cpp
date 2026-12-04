@@ -9,7 +9,6 @@
 #include "asset/import/GltfMaterialExtensions.h"
 #include "asset/import/ImportId.h"
 #include "asset/import/MaterialTexture.h"
-#include "core/Context.h"
 #include "core/Logger.h"
 
 #include <algorithm>
@@ -106,7 +105,7 @@ void registerMaterials(
     defaultMaterial.id             = asset_import::nextId<StandardMaterial>(meshSource.stem().string());
     defaultMaterial.specularParams = {0.0f, 1.0f, 1.0f, 1.0f};
     defaultMaterial.thinSurface    = true;
-    build.materialIds.push_back(context().assetManager->save(std::move(defaultMaterial)));
+    build.materialIds.push_back(AssetManager::get().save(std::move(defaultMaterial)));
 
     for (const auto& source : model.materials)
     {
@@ -175,7 +174,7 @@ void registerMaterials(
 
             return bindTexture(textureIdFor(build, model, textureIndex, modelDirectory, colorSpace));
         });
-        build.materialIds.push_back(context().assetManager->save(std::move(material)));
+        build.materialIds.push_back(AssetManager::get().save(std::move(material)));
     }
 }
 

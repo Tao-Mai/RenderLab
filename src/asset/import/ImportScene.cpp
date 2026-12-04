@@ -3,7 +3,6 @@
 #include "asset/AssetManager.h"
 #include "asset/import/ImportId.h"
 #include "asset/import/ModelImport.h"
-#include "core/Context.h"
 #include "core/math/Bounds.h"
 #include "scene/Scene.h"
 
@@ -11,6 +10,7 @@
 #include <cmath>
 #include <glm/gtc/matrix_transform.hpp>
 #include <unordered_map>
+#include <utility>
 
 namespace
 {
@@ -85,7 +85,7 @@ AnalyticLight importLight(const ModelImport::Node& node)
 }
 }  // namespace
 
-Scene AssetImporter::loadScene(const ImportSceneSetting& setting)
+AssetID<Scene> AssetImporter::importScene(const ImportSceneSetting& setting)
 {
     CHECK(std::isfinite(setting.importScale) && setting.importScale > 0.0f);
     auto        importer = ModelImport::open(setting.source);
@@ -176,10 +176,5 @@ Scene AssetImporter::loadScene(const ImportSceneSetting& setting)
         bounds.max.z
     );
 
-    return scene;
-}
-
-AssetID<Scene> AssetImporter::importScene(const ImportSceneSetting& setting)
-{
-    return context().assetManager->save(loadScene(setting));
+    return AssetManager::get().save(std::move(scene));
 }

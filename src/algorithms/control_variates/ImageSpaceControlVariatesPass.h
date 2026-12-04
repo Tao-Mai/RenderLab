@@ -12,7 +12,7 @@ class ImageSpaceControlVariatesPass final : public RenderPass
 public:
     static constexpr std::string_view kType = "ImageSpaceControlVariates";
 
-    explicit ImageSpaceControlVariatesPass(rhi::ComPtr<rhi::IDevice> device, bool accumulate = true);
+    explicit ImageSpaceControlVariatesPass(rhi::ComPtr<rhi::IDevice> device);
     RenderPassReflection reflect(const ResourceCache::DefaultProperties& defaults) override;
     void                 compile(RenderContext* context, const CompileData& compileData) override;
     void                 setScene(GpuScene* scene) override;
@@ -23,8 +23,7 @@ private:
     static bool drawSettings(
         Gui::Widgets&                        widgets,
         ImageSpaceControlVariatesSettings&   editedSettings,
-        const ImageSpaceControlVariatesPass& pass,
-        const PassEditorContext&             context
+        const ImageSpaceControlVariatesPass& pass
     );
     void onSettingsChanged(const ImageSpaceControlVariatesSettings& previous);
     void resetHistory();
@@ -42,7 +41,6 @@ private:
     uint32_t                          sampleCount        = 0;
     uint32_t                          controlSampleCount = 0;
     uint32_t                          frameIndex         = 0;
-    bool                              accumulate;
     bool                              editedMaterials = false;
     bool                              optionsChanged  = false;
 };

@@ -5,7 +5,6 @@
 #include "core/Logger.h"
 #include "render/impl/postprocess/ExposurePass/ExposureState.h"
 #include "render/RhiUtils.h"
-#include "render/GpuScene.h"
 #include "render/RenderContext.h"
 #include "render/resources/ShaderManager.h"
 
@@ -91,11 +90,16 @@ void ExposurePass::compile(RenderContext* context, const CompileData&)
 }
 
 
+void ExposurePass::setScene(GpuScene* nextScene)
+{
+    RenderPass::setScene(nextScene);
+    hasHistory = false;
+}
+
 void ExposurePass::execute(RenderContext* renderCommands, const RenderData& renderData)
 {
     const auto& frame           = *renderCommands;
     const auto& automatic       = parameters.automatic;
-    const auto               sceneGeneration = scene->sceneGeneration();
     const bool  enabled         = parameters.mode == ExposureMode::Automatic;
     const ExposureParameters uniforms{
         .deltaSeconds          = frame.deltaSeconds,
@@ -108,7 +112,7 @@ void ExposurePass::execute(RenderContext* renderCommands, const RenderData& rend
         .darkAdaptationSpeed   = automatic.darkAdaptationSpeed,
         .lowPercentile         = automatic.lowPercentile,
         .highPercentile        = automatic.highPercentile,
-        .historyValid          = hasHistory && previousSceneGeneration == sceneGeneration ? 1u : 0u,
+        .historyValid          = hasHistory ? 1u : 0u,
     };
 
 
@@ -140,6 +144,5 @@ void ExposurePass::execute(RenderContext* renderCommands, const RenderData& rend
         );
     }
     dispatch(resolvePipeline, {1, 1, 1});
-    hasHistory              = true;
-    previousSceneGeneration = sceneGeneration;
+    hasHistory = true;
 }

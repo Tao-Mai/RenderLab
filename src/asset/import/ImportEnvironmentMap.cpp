@@ -5,7 +5,6 @@
 #include "asset/import/EnvironmentMapUtils.h"
 #include "asset/import/ImportId.h"
 #include "asset/TextureMip.h"
-#include "core/Context.h"
 #include "core/Logger.h"
 
 #include <algorithm>
@@ -232,7 +231,7 @@ EnvironmentMapAsset::ID AssetImporter::saveEnvironmentMap(PreparedEnvironmentMap
     environment.radiance = {radianceId, BuiltinAssets::Sampler::linearClamp};
 
     const EnvironmentMapAsset::ID id =
-        context().assetManager->save<EnvironmentMapAsset>(std::move(environment));
+        AssetManager::get().save<EnvironmentMapAsset>(std::move(environment));
     LOG_INFO("Import environment '{}' saved as '{}'", source.string(), id.value);
     return id;
 }

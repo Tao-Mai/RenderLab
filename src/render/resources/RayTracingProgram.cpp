@@ -62,25 +62,6 @@ RayTracingProgram::RayTracingProgram(rhi::IDevice& device, Desc desc, ShaderDefi
 {
 }
 
-void RayTracingProgram::addDefine(std::string_view name, std::string_view value)
-{
-    const auto entry = defines.find(name);
-    if (entry == defines.end())
-        defines.emplace(name, value);
-    else if (entry->second != value)
-        entry->second = value;
-    else
-        return;
-
-    linkRequired = true;
-}
-
-void RayTracingProgram::addDefines(const ShaderDefines& nextDefines)
-{
-    for (const auto& [name, value] : nextDefines)
-        addDefine(name, value);
-}
-
 const RayTracingProgram::Version& RayTracingProgram::getActiveVersion(ShaderManager& shaders)
 {
     if (linkRequired)

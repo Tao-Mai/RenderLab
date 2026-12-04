@@ -11,7 +11,6 @@
 #include <unordered_map>
 #include <vector>
 
-class AssetManager;
 class RenderResourceManager;
 struct TextureAsset;
 struct SamplerAsset;
@@ -31,7 +30,7 @@ public:
     void reset();
     void shutdown() noexcept;
 
-    [[nodiscard]] uint32_t                            resolve(const AssetID<StandardMaterial>& id, const AssetManager& assets);
+    [[nodiscard]] uint32_t                            resolve(const AssetID<StandardMaterial>& id);
     [[nodiscard]] bool                                upload(rhi::ICommandEncoder& commands);
     [[nodiscard]] const MaterialInfo&                 info(uint32_t materialIndex) const { return materialInfos[materialIndex]; }
     [[nodiscard]] const StandardMaterialData&         data(uint32_t materialIndex) const { return materials[materialIndex]; }
@@ -58,6 +57,7 @@ private:
     std::array<rhi::ComPtr<rhi::ISampler>, kMaxMaterialSamplers>     samplers;
     mutable std::unordered_map<slang::TypeLayoutReflection*, rhi::ComPtr<rhi::IShaderObject>> materialBindings;
 
+    void                     clearState();
     [[nodiscard]] TextureRef textureReference(const TextureBinding& binding);
     uint32_t                 store(const AssetID<StandardMaterial>& id, const StandardMaterialData& data, MaterialInfo info);
 };

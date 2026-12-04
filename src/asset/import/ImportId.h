@@ -1,7 +1,6 @@
 #pragma once
 
 #include "asset/AssetManager.h"
-#include "core/Context.h"
 
 #include <cstdint>
 #include <filesystem>
@@ -14,7 +13,7 @@ namespace asset_import
 {
 [[nodiscard]] inline std::filesystem::path sourcePathForAsset(const std::filesystem::path& source)
 {
-    const auto&     assetsRoot     = context().assetManager->rootPath();
+    const auto&     assetsRoot     = AssetManager::get().rootPath();
     const auto      projectRoot    = assetsRoot.parent_path();
     const auto      absoluteSource = std::filesystem::absolute(source).lexically_normal();
     std::error_code error;
@@ -46,7 +45,7 @@ template <AssetType T>
 
     const auto available = [](const typename T::ID& id)
     {
-        return !context().assetManager->exists<T>(id);
+        return !AssetManager::get().exists<T>(id);
     };
 
     const typename T::ID baseId{baseName};

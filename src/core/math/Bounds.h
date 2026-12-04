@@ -11,5 +11,6 @@ struct Aabb
     glm::vec3 max{0.0f};
 
     bool               operator==(const Aabb&) const = default;
+    void               expand(const Aabb& other);
     [[nodiscard]] Aabb transformed(const glm::mat4& model) const;
 };

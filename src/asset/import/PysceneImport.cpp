@@ -6,7 +6,6 @@
 #include "asset/AssetManager.h"
 #include "asset/import/AssimpImport.h"
 #include "asset/import/ImportId.h"
-#include "core/Context.h"
 
 #include <cmath>
 #include <glm/gtc/matrix_transform.hpp>
@@ -458,7 +457,7 @@ void PysceneImport::importModel(const std::filesystem::path& path)
     for (size_t slot = 0; slot < ids.size(); ++slot)
     {
         materialIndices.push_back(static_cast<int>(materials.size()));
-        auto value = context().assetManager->get(ids[slot]);
+        auto value = AssetManager::get().get(ids[slot]);
         value.id   = {};
         materials.push_back(
             {slot == 0 ? "" : importer->materialName(static_cast<uint32_t>(slot - 1)), std::move(value)}
@@ -559,7 +558,7 @@ std::vector<StandardMaterial::ID> PysceneImport::importMaterials()
         auto material = materials[index].value;
         material.id =
             asset_import::nextId<StandardMaterial>(std::format("{}_material{}", source.stem().string(), index));
-        ids.push_back(context().assetManager->save(std::move(material)));
+        ids.push_back(AssetManager::get().save(std::move(material)));
     }
 
     return ids;

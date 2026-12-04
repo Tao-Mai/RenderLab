@@ -1,7 +1,7 @@
 # BDPT
 
 在 `Render graph` 中选择 `BDPT`。配置枚举为 `Bdpt`，参数位于
-`renderer.graphs.bdpt.passes.bdpt`：
+`renderer.graphs.Bdpt.passes.bdpt`：
 
 - `maxPathLength`：连接后的完整光源到相机路径的最大边数，默认 8，范围 1–20。
   1 只包含直接可见的发光表面和环境，2 加入一次表面散射的直接光。

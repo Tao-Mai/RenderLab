@@ -6,7 +6,6 @@
 #include "core/Logger.h"
 #include "render/RhiUtils.h"
 #include "render/resources/RenderResourceManager.h"
-#include "render/resources/SceneLightConstants.h"
 
 #include <cstddef>
 #include <span>
@@ -14,11 +13,11 @@
 
 namespace
 {
-[[nodiscard]] NormalEncoding normalEncoding(const std::optional<TextureBinding>& binding, const AssetManager& assets)
+[[nodiscard]] NormalEncoding normalEncoding(const std::optional<TextureBinding>& binding)
 {
     if (binding)
     {
-        const ImageFormat format = assets.get<TextureAsset>(binding->textureID).format;
+        const ImageFormat format = AssetManager::get().get<TextureAsset>(binding->textureID).format;
         if (format == ImageFormat::BC5Unorm)
             return NormalEncoding::RgUnorm;
         if (format == ImageFormat::BC5Snorm)
@@ -26,6 +25,16 @@ namespace
     }
 
     return NormalEncoding::Rgb;
+}
+
+[[nodiscard]] std::span<const std::byte> materialDataBytes(
+    std::span<const StandardMaterialData> materials, const StandardMaterialData& fallback
+)
+{
+    if (materials.empty())
+        return std::as_bytes(std::span{&fallback, 1});
+
+    return std::as_bytes(materials);
 }
 }  // namespace
 
@@ -36,7 +45,7 @@ void MaterialTable::init(rhi::IDevice& targetDevice, RenderResourceManager& targ
     reset();
 }
 
-void MaterialTable::reset()
+void MaterialTable::clearState()
 {
     materials.clear();
     materialInfos.clear();
@@ -46,6 +55,12 @@ void MaterialTable::reset()
     samplerIndices.clear();
     images = {};
     materialBindings.clear();
+    uploadedMaterialRevision.reset();
+}
+
+void MaterialTable::reset()
+{
+    clearState();
     ++materialRevision;
     ++emissiveRevision;
 
@@ -53,28 +68,18 @@ void MaterialTable::reset()
     samplers.fill(samplers[0]);
 
     // Earlier submissions retain their material buffer and immutable parameter-block bindings.
-    rhiCheck(device->createBuffer(
-        {.size  = sizeof(StandardMaterialData),
-         .usage = rhi::BufferUsage::ShaderResource | rhi::BufferUsage::CopyDestination},
-        nullptr,
-        materialBuffer.writeRef()
-    ));
-    uploadedMaterialRevision.reset();
+    materialBuffer = createBuffer(
+        *device,
+        sizeof(StandardMaterialData),
+        rhi::BufferUsage::ShaderResource | rhi::BufferUsage::CopyDestination
+    );
 }
 
 void MaterialTable::shutdown() noexcept
 {
-    materials.clear();
-    materialInfos.clear();
-    materialIndices.clear();
-    textureIndices.clear();
-    pendingImages.clear();
-    samplerIndices.clear();
-    images   = {};
+    clearState();
     samplers = {};
-    materialBindings.clear();
     materialBuffer.setNull();
-    uploadedMaterialRevision.reset();
     device    = nullptr;
     resources = nullptr;
 }
@@ -111,9 +116,9 @@ TextureRef MaterialTable::textureReference(const TextureBinding& binding)
     return {.textureIndex = image->second, .samplerIndex = sampler->second};
 }
 
-uint32_t MaterialTable::resolve(const AssetID<StandardMaterial>& id, const AssetManager& assets)
+uint32_t MaterialTable::resolve(const AssetID<StandardMaterial>& id)
 {
-    const auto&          material = assets.get(id);
+    const auto&          material = AssetManager::get().get(id);
     StandardMaterialData data{
         .baseColor            = material.baseColor,
         .specularParams       = material.specularParams,
@@ -130,7 +135,7 @@ uint32_t MaterialTable::resolve(const AssetID<StandardMaterial>& id, const Asset
         .doubleSided =
             material.doubleSided || material.diffuseTransmission > 0.0f || material.specularTransmission > 0.0f,
         .thinSurface    = material.thinSurface,
-        .normalEncoding = normalEncoding(material.normalTexture, assets),
+        .normalEncoding = normalEncoding(material.normalTexture),
     };
 
     const auto resolveTexture = [&](const std::optional<TextureBinding>& source)
@@ -205,9 +210,8 @@ bool MaterialTable::upload(rhi::ICommandEncoder& commands)
     const bool materialsChanged = uploadedMaterialRevision != materialRevision;
     if (materialsChanged)
     {
-        const std::array<std::byte, sizeof(StandardMaterialData)> empty{};
-        const auto bytes = materials.empty() ? std::span<const std::byte>{empty} : std::as_bytes(std::span{materials});
-        if (uploadBuffer(*device, commands, materialBuffer, bytes))
+        const StandardMaterialData empty{};
+        if (uploadBuffer(*device, commands, materialBuffer, materialDataBytes(materials, empty)))
             materialBindings.clear();
         uploadedMaterialRevision = materialRevision;
     }
@@ -246,11 +250,9 @@ MaterialTable MaterialTable::snapshot() const
     MaterialTable result = *this;
     result.materialBindings.clear();
 
-    const std::array<std::byte, sizeof(StandardMaterialData)> empty{};
-    const auto bytes = materials.empty() ? std::span<const std::byte>{empty} : std::as_bytes(std::span{materials});
-    rhiCheck(device->createBuffer(
-        {.size = bytes.size(), .usage = rhi::BufferUsage::ShaderResource}, bytes.data(), result.materialBuffer.writeRef()
-    ));
+    const StandardMaterialData empty{};
+    const auto                 bytes = materialDataBytes(materials, empty);
+    result.materialBuffer = createBuffer(*device, bytes.size(), rhi::BufferUsage::ShaderResource, bytes.data());
 
     return result;
 }

@@ -4,7 +4,7 @@
 #include <slang-rhi.h>
 
 class RenderGraph;
-struct RenderGraphSettings;
+class GraphParameters;
 
 [[nodiscard]] std::shared_ptr<RenderGraph>
-buildPssMltGraph(rhi::ComPtr<rhi::IDevice> device, const RenderGraphSettings& settings);
+buildPssMltGraph(rhi::ComPtr<rhi::IDevice> device, const GraphParameters& parameters);

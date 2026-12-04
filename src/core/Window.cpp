@@ -1,19 +1,21 @@
 #include "core/Window.h"
+#include "core/Config.h"
 #include "core/Logger.h"
 #include <GLFW/glfw3.h>
+#include <tuple>
 
-Window::~Window() { shutdown(); }
-
-void Window::init(int width, int height, const char* title)
+void Window::init()
 {
+    auto& settings = ConfigManager::get().settings.editor;
+
     CHECK(glfwInit() == GLFW_TRUE);
     glfwWindowHint(GLFW_CLIENT_API, GLFW_NO_API);
 
-    handle = glfwCreateWindow(width, height, title, nullptr, nullptr);
-    CHECK(handle, "cannot create {} x {} GLFW window", width, height);
+    handle = glfwCreateWindow(settings.width, settings.height, settings.title.c_str(), nullptr, nullptr);
+    CHECK(handle, "cannot create {} x {} GLFW window", settings.width, settings.height);
 
-    const auto [actualWidth, actualHeight] = size();
-    CHECK(actualWidth > 0 && actualHeight > 0);
+    std::tie(settings.width, settings.height) = size();
+    CHECK(settings.width > 0 && settings.height > 0);
 
     auto* monitor = glfwGetPrimaryMonitor();
     CHECK(monitor);
@@ -24,16 +26,13 @@ void Window::init(int width, int height, const char* title)
     glfwGetWindowFrameSize(handle, &left, &top, &right, &bottom);
     glfwSetWindowPos(
         handle,
-        workX + (workWidth - actualWidth - left - right) / 2 + left,
-        workY + (workHeight - actualHeight - top - bottom) / 2 + top
+        workX + (workWidth - settings.width - left - right) / 2 + left,
+        workY + (workHeight - settings.height - top - bottom) / 2 + top
     );
 }
 
 void Window::shutdown() noexcept
 {
-    if (!handle)
-        return;
-
     glfwDestroyWindow(handle);
     handle = nullptr;
     glfwTerminate();
@@ -45,7 +44,7 @@ void Window::waitEvents() { glfwWaitEvents(); }
 
 bool Window::shouldClose() const { return glfwWindowShouldClose(handle) == GLFW_TRUE; }
 
-void Window::requestClose() const { glfwSetWindowShouldClose(handle, GLFW_TRUE); }
+void Window::requestClose() { glfwSetWindowShouldClose(handle, GLFW_TRUE); }
 
 std::pair<int, int> Window::size() const
 {
@@ -63,20 +62,6 @@ std::pair<int, int> Window::framebufferSize() const
     return {width, height};
 }
 
-void Window::resizeCentered(int width, int height) const
-{
-    const auto [oldWidth, oldHeight] = size();
-    int x, y;
-    glfwGetWindowPos(handle, &x, &y);
-
-    if (glfwGetWindowAttrib(handle, GLFW_MAXIMIZED) == GLFW_TRUE)
-        glfwRestoreWindow(handle);
-    glfwSetWindowSize(handle, width, height);
-
-    const auto [actualWidth, actualHeight] = size();
-    glfwSetWindowPos(handle, x + (oldWidth - actualWidth) / 2, y + (oldHeight - actualHeight) / 2);
-}
-
 std::pair<double, double> Window::cursorPosition() const
 {
     double x, y;
@@ -85,7 +70,7 @@ std::pair<double, double> Window::cursorPosition() const
     return {x, y};
 }
 
-void Window::setCursorCaptured(bool captured) const
+void Window::setCursorCaptured(bool captured)
 {
     glfwSetInputMode(handle, GLFW_CURSOR, captured ? GLFW_CURSOR_DISABLED : GLFW_CURSOR_NORMAL);
     if (glfwRawMouseMotionSupported() == GLFW_TRUE)

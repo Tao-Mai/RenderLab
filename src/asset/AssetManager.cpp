@@ -1,6 +1,7 @@
 #include "asset/AssetManager.h"
 
 #include "asset/TextureMip.h"
+#include "core/Config.h"
 #include "core/Json.h"
 
 #include <cmath>
@@ -99,11 +100,9 @@ void validateAsset(const T& asset, const std::filesystem::path& file)
 }
 }  // namespace
 
-AssetManager::~AssetManager() {}
-
-void AssetManager::init(std::filesystem::path assetRoot)
+void AssetManager::init()
 {
-    root = std::move(assetRoot);
+    root = ConfigManager::get().assetRoot();
     clear();
 }
 
@@ -111,6 +110,7 @@ void AssetManager::shutdown() noexcept
 {
     clear();
     root.clear();
+    nextRevision = 0;
 }
 
 void AssetManager::clear()
@@ -121,7 +121,7 @@ void AssetManager::clear()
 }
 
 template <AssetType T>
-bool AssetManager::assetFileExists(const AssetID<T>& id) const
+bool AssetManager::assetFileExists(const AssetID<T>& id)
 {
     const auto file = root / T::dir / (id.value + ".json");
     std::error_code error;
@@ -133,7 +133,7 @@ bool AssetManager::assetFileExists(const AssetID<T>& id) const
 }
 
 template <AssetType T>
-const T* AssetManager::loadAsset(const AssetID<T>& id) const
+const T* AssetManager::loadAsset(const AssetID<T>& id)
 {
     if (!assetFileExists(id))
         return nullptr;
@@ -149,7 +149,7 @@ const T* AssetManager::loadAsset(const AssetID<T>& id) const
 }
 
 template <AssetType T>
-std::span<const typename T::ID> AssetManager::ids() const
+std::span<const typename T::ID> AssetManager::ids()
 {
     auto& cache = idCache<T>();
     if (!cache)
@@ -201,9 +201,9 @@ typename T::ID AssetManager::saveAsset(std::unique_ptr<T> asset)
 }
 
 #define RENDERLAB_INSTANTIATE_ASSET_MANAGER(Type) \
-    template bool AssetManager::assetFileExists<Type>(const AssetID<Type>&) const; \
-    template const Type* AssetManager::loadAsset<Type>(const AssetID<Type>&) const; \
-    template std::span<const Type::ID> AssetManager::ids<Type>() const; \
+    template bool AssetManager::assetFileExists<Type>(const AssetID<Type>&); \
+    template const Type* AssetManager::loadAsset<Type>(const AssetID<Type>&); \
+    template std::span<const Type::ID> AssetManager::ids<Type>(); \
     template Type::ID AssetManager::saveAsset<Type>(std::unique_ptr<Type>)
 
 RENDERLAB_INSTANTIATE_ASSET_MANAGER(TextureAsset);

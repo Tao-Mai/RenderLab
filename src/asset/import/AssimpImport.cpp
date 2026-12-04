@@ -4,7 +4,6 @@
 #include "asset/BuiltinAssets.h"
 #include "asset/TextureMip.h"
 #include "asset/import/ImportId.h"
-#include "core/Context.h"
 
 #include <assimp/Importer.hpp>
 #include <assimp/config.h>
@@ -214,8 +213,8 @@ struct MaterialImport
         asset.height     = static_cast<uint32_t>(height);
         asset.mipLevels  = texture_mip::maxLevels(asset.width, asset.height);
         pixels           = texture_mip::generateChain(asset, pixels);
-        asset.binary     = context().assetManager->writeTexture(asset, pixels);
-        const auto id    = context().assetManager->save(std::move(asset));
+        asset.binary     = AssetManager::get().writeTexture(asset, pixels);
+        const auto id    = AssetManager::get().save(std::move(asset));
         textures.emplace(key, id);
         return id;
     }
@@ -263,7 +262,7 @@ struct MaterialImport
                 asset.addressModeU = addressMode(modes[0]);
                 asset.addressModeV = addressMode(modes[1]);
                 asset.addressModeW = addressMode(modes[2]);
-                found->second      = context().assetManager->save(std::move(asset));
+                found->second      = AssetManager::get().save(std::move(asset));
             }
             sampler = found->second;
         }
@@ -501,7 +500,7 @@ std::vector<StandardMaterial::ID> AssimpImport::importMaterials()
     {
         auto material = build.material(*scene->mMaterials[index]);
         material.id   = asset_import::nextId<StandardMaterial>(source.stem().string());
-        ids.push_back(context().assetManager->save(std::move(material)));
+        ids.push_back(AssetManager::get().save(std::move(material)));
     }
     return ids;
 }

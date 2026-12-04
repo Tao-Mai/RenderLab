@@ -2,22 +2,10 @@
 
 #include "editor/Gui.h"
 
-#include <slang-rhi.h>
-
 class RenderPass;
-struct Camera;
 class RenderPassOptions;
-
-struct PassEditorContext
-{
-    rhi::IDevice& device;
-
-    const Camera& camera;
-};
 
 namespace pass_editor
 {
-void draw(
-    const RenderPass& pass, const PassEditorContext& context, Gui::Widgets& widgets, RenderPassOptions& options
-);
+void draw(const RenderPass& pass, Gui::Widgets& widgets, RenderPassOptions& options);
 }

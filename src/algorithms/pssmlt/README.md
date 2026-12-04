@@ -1,6 +1,6 @@
 # Primary Sample Space Metropolis Light Transport
 
-实现 Kelemen、Szirmay-Kalos、Antal、Csonka 的 *A Simple and Robust Mutation Strategy for the Metropolis Light Transport Algorithm*（Eurographics 2002）。选择 `PSSMLT` graph；算法参数位于 `renderer.graphs.pssMlt.passes.pssMlt`。
+实现 Kelemen、Szirmay-Kalos、Antal、Csonka 的 *A Simple and Robust Mutation Strategy for the Metropolis Light Transport Algorithm*（Eurographics 2002）。选择 `PSSMLT` graph；算法参数位于 `renderer.graphs.PSSMLT.passes.pssMlt`。
 
 ## 实现过程
 
@@ -16,6 +16,7 @@ Graph 采用 `VBuffer → Debug` 与 `PssMlt → 后处理 → Debug` 两条支�
 
 | 参数 | 含义 |
 | --- | --- |
+| `accumulate` | 跨帧平均归一化后的估计，默认开启。 |
 | `maxBounces` | 最大间接反弹数，与 MinimalPathTracer 一致，0 仍计算主表面直接光 |
 | `chainCount` | 并行 Markov 链数 |
 | `bootstrapSamples` | 初始独立样本数 |

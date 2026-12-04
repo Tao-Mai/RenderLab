@@ -5,16 +5,16 @@
 #include "render/graph/RenderGraph.h"
 #include "render/impl/passes/vbuffer/VBufferPass.h"
 
-std::shared_ptr<RenderGraph> buildPssMltGraph(rhi::ComPtr<rhi::IDevice> device, const RenderGraphSettings& settings)
+std::shared_ptr<RenderGraph> buildPssMltGraph(rhi::ComPtr<rhi::IDevice> device, const GraphParameters& parameters)
 {
     auto graph = std::make_shared<RenderGraph>(device, std::string{PssMltPass::kType});
-    graph->addPass(std::make_shared<PssMltPass>(device, settings.accumulate), "pssMlt");
+    const auto settings = graph->bindSettings<DisplayOutputSettings>(parameters);
+
+    graph->addPass(std::make_shared<PssMltPass>(device), "pssMlt");
     graph->addPass(std::make_shared<VBufferPass>(device), "vbuffer");
 
     // PSSMLT averages fully normalized frame estimates inside its own pass.
-    auto outputSettings       = settings;
-    outputSettings.accumulate = false;
-    addAlgorithmOutput(*graph, device, outputSettings, "pssMlt.color", "vbuffer.hit");
+    addDisplayOutput(*graph, settings, "pssMlt.color");
 
     return graph;
 }

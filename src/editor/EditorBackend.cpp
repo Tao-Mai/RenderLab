@@ -6,9 +6,9 @@
 #include <slang-rhi.h>
 #include <slang-rhi/shader-cursor.h>
 #include <string>
-#include "render/RenderContext.h"
 #include "render/RhiUtils.h"
-#include "render/resources/ShaderManager.h"
+#include "core/Window.h"
+#include "render/Renderer.h"
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
 #endif
@@ -23,10 +23,8 @@ struct UiParameters
 }  // namespace
 
 EditorBackend::~EditorBackend() = default;
-void EditorBackend::init(GLFWwindow* window, rhi::IDevice& target, ShaderManager& shaders, rhi::Format colorFormat)
+void EditorBackend::init()
 {
-
-    device = &target;
     IMGUI_CHECKVERSION();
     ImGui::CreateContext();
     contextCreated = true;
@@ -54,23 +52,31 @@ void EditorBackend::init(GLFWwindow* window, rhi::IDevice& target, ShaderManager
 #error RenderLab editor requires Windows to load Microsoft YaHei
 #endif
 
-    CHECK(ImGui_ImplGlfw_InitForOther(window, true));
+    CHECK(ImGui_ImplGlfw_InitForOther(Window::get().nativeHandle(), true));
     glfwBackendInitialized = true;
     unsigned char* pixels;
     int            width, height;
     io.Fonts->GetTexDataAsRGBA32(&pixels, &width, &height);
+    auto& device = Renderer::get().getDevice();
     rhi::TextureDesc textureDesc;
     textureDesc.size   = {uint32_t(width), uint32_t(height), 1};
     textureDesc.format = rhi::Format::RGBA8Unorm;
     textureDesc.usage  = rhi::TextureUsage::ShaderResource | rhi::TextureUsage::CopyDestination;
     const rhi::SubresourceData fontData{pixels, size_t(width) * 4, size_t(width) * height * 4};
-    rhiCheck(device->createTexture(textureDesc, &fontData, fontTexture.writeRef()));
+    rhiCheck(device.createTexture(textureDesc, &fontData, fontTexture.writeRef()));
     rhiCheck(fontTexture->getDefaultView(fontView.writeRef()));
     io.Fonts->SetTexID(static_cast<ImTextureID>(reinterpret_cast<uintptr_t>(fontView.get())));
     rhi::SamplerDesc sampler;
     sampler.minFilter = sampler.magFilter = sampler.mipFilter = rhi::TextureFilteringMode::Linear;
     sampler.addressU = sampler.addressV = sampler.addressW = rhi::TextureAddressingMode::ClampToEdge;
-    rhiCheck(device->createSampler(sampler, fontSampler.writeRef()));
+    rhiCheck(device.createSampler(sampler, linearSampler.writeRef()));
+    createPipeline(Renderer::get().surfaceFormat());
+}
+
+void EditorBackend::createPipeline(rhi::Format format)
+{
+    auto& renderer = Renderer::get();
+    auto& device = renderer.getDevice();
     const std::array elements{
         rhi::InputElementDesc{"POSITION", 0, rhi::Format::RG32Float, offsetof(ImDrawVert, pos)},
         rhi::InputElementDesc{"TEXCOORD", 0, rhi::Format::RG32Float, offsetof(ImDrawVert, uv)},
@@ -83,14 +89,14 @@ void EditorBackend::init(GLFWwindow* window, rhi::IDevice& target, ShaderManager
     inputDesc.vertexStreams     = &stream;
     inputDesc.vertexStreamCount = 1;
     rhi::ComPtr<rhi::IInputLayout> input;
-    rhiCheck(device->createInputLayout(inputDesc, input.writeRef()));
+    rhiCheck(device.createInputLayout(inputDesc, input.writeRef()));
     rhi::ColorTargetDesc color;
-    color.format      = colorFormat;
+    color.format      = format;
     color.enableBlend = true;
     color.color       = {rhi::BlendFactor::SrcAlpha, rhi::BlendFactor::InvSrcAlpha, rhi::BlendOp::Add};
     color.alpha       = {rhi::BlendFactor::One, rhi::BlendFactor::InvSrcAlpha, rhi::BlendOp::Add};
     rhi::RenderPipelineDesc desc;
-    desc.program                       = shaders.getProgram("render/editor/imgui.slang", {"vertMain", "fragMain"});
+    desc.program                       = renderer.getShaderManager().getProgram("editor/imgui.slang", {"vertMain", "fragMain"});
     desc.inputLayout                   = input;
     desc.targets                       = &color;
     desc.targetCount                   = 1;
@@ -98,7 +104,7 @@ void EditorBackend::init(GLFWwindow* window, rhi::IDevice& target, ShaderManager
     desc.depthStencil.depthWriteEnable = false;
     desc.rasterizer.cullMode           = rhi::CullMode::None;
     desc.rasterizer.scissorEnable      = true;
-    rhiCheck(device->createRenderPipeline(desc, pipeline.writeRef()));
+    rhiCheck(device.createRenderPipeline(desc, pipeline.writeRef()));
 }
 
 void EditorBackend::beginFrame()
@@ -106,15 +112,33 @@ void EditorBackend::beginFrame()
     ImGui_ImplGlfw_NewFrame();
     ImGui::NewFrame();
 }
-    
-void EditorBackend::render(rhi::IRenderPassEncoder& pass, uint32_t frameIndex)
+
+void EditorBackend::render(const SurfaceFrame& surfaceFrame)
 {
+    const auto format = surfaceFrame.colorTarget->getDesc().format;
+    if (pipeline->getDesc().targets[0].format != format)
+        createPipeline(format);
+
+    auto target = surfaceFrame.colorTarget->getDefaultView();
+    CHECK(target);
+    rhi::RenderPassColorAttachment color;
+    color.view = target;
+    color.loadOp = rhi::LoadOp::Load;
+    auto* pass = surfaceFrame.commands->beginRenderPass({&color, 1});
+    CHECK(pass);
+
     const auto* data   = ImGui::GetDrawData();
     const auto  width  = uint32_t(data->DisplaySize.x * data->FramebufferScale.x);
     const auto  height = uint32_t(data->DisplaySize.y * data->FramebufferScale.y);
     if (!width || !height || !data->TotalVtxCount || !data->TotalIdxCount)
+    {
+        pass->end();
+
         return;
-    auto&      frame       = frames[frameIndex];
+    }
+
+    auto&      device      = Renderer::get().getDevice();
+    auto&      frame       = frames[surfaceFrame.index];
     const auto vertexBytes = size_t(data->TotalVtxCount) * sizeof(ImDrawVert);
     const auto indexBytes  = size_t(data->TotalIdxCount) * sizeof(ImDrawIdx);
     if (!frame.vertices || frame.vertices->getDesc().size < vertexBytes)
@@ -123,7 +147,7 @@ void EditorBackend::render(rhi::IRenderPassEncoder& pass, uint32_t frameIndex)
         desc.size       = vertexBytes;
         desc.memoryType = rhi::MemoryType::Upload;
         desc.usage      = rhi::BufferUsage::VertexBuffer;
-        rhiCheck(device->createBuffer(desc, nullptr, frame.vertices.writeRef()));
+        rhiCheck(device.createBuffer(desc, nullptr, frame.vertices.writeRef()));
     }
     if (!frame.indices || frame.indices->getDesc().size < indexBytes)
     {
@@ -131,12 +155,12 @@ void EditorBackend::render(rhi::IRenderPassEncoder& pass, uint32_t frameIndex)
         desc.size       = indexBytes;
         desc.memoryType = rhi::MemoryType::Upload;
         desc.usage      = rhi::BufferUsage::IndexBuffer;
-        rhiCheck(device->createBuffer(desc, nullptr, frame.indices.writeRef()));
+        rhiCheck(device.createBuffer(desc, nullptr, frame.indices.writeRef()));
     }
     void* vertexData;
     void* indexData;
-    rhiCheck(device->mapBuffer(frame.vertices, rhi::CpuAccessMode::Write, &vertexData));
-    rhiCheck(device->mapBuffer(frame.indices, rhi::CpuAccessMode::Write, &indexData));
+    rhiCheck(device.mapBuffer(frame.vertices, rhi::CpuAccessMode::Write, &vertexData));
+    rhiCheck(device.mapBuffer(frame.indices, rhi::CpuAccessMode::Write, &indexData));
     auto* vertices = static_cast<std::byte*>(vertexData);
     auto* indices  = static_cast<std::byte*>(indexData);
     for (const auto* list : data->CmdLists)
@@ -148,14 +172,14 @@ void EditorBackend::render(rhi::IRenderPassEncoder& pass, uint32_t frameIndex)
         std::memcpy(indices, list->IdxBuffer.Data, indexSize);
         indices += indexSize;
     }
-    rhiCheck(device->unmapBuffer(frame.vertices));
-    rhiCheck(device->unmapBuffer(frame.indices));
+    rhiCheck(device.unmapBuffer(frame.vertices));
+    rhiCheck(device.unmapBuffer(frame.indices));
 
     rhi::RenderState    state;
     rhi::IShaderObject* object     = nullptr;
     const auto          setupState = [&]
     {
-        object = pass.bindPipeline(pipeline);
+        object = pass->bindPipeline(pipeline);
         CHECK(object);
         state.vertexBufferCount = 1;
         state.vertexBuffers[0]  = {frame.vertices, 0};
@@ -171,7 +195,7 @@ void EditorBackend::render(rhi::IRenderPassEncoder& pass, uint32_t frameIndex)
         };
         const rhi::ShaderCursor root(object);
         rhiCheck(root["parameters"].getDereferenced().setData(parameters));
-        rhiCheck(root["linearSampler"].setBinding(fontSampler));
+        rhiCheck(root["linearSampler"].setBinding(linearSampler));
     };
     setupState();
     uint32_t vertexOffset = 0, indexOffset = 0;
@@ -198,18 +222,17 @@ void EditorBackend::render(rhi::IRenderPassEncoder& pass, uint32_t frameIndex)
             if (maxX <= minX || maxY <= minY)
                 continue;
             state.scissorRects[0] = {uint32_t(minX), uint32_t(minY), uint32_t(maxX), uint32_t(maxY)};
-            pass.setRenderState(state);
+            pass->setRenderState(state);
 
-            rhiCheck(
-                rhi::ShaderCursor(object)["sourceImage"].setBinding(
-                    reinterpret_cast<rhi::ITextureView*>(static_cast<uintptr_t>(draw.GetTexID()))
-                )
-            );
-            pass.drawIndexed({draw.ElemCount, 1, vertexOffset + draw.VtxOffset, 0, indexOffset + draw.IdxOffset});
+            auto* view = reinterpret_cast<rhi::ITextureView*>(static_cast<uintptr_t>(draw.GetTexID()));
+            const rhi::ShaderCursor root(object);
+            rhiCheck(root["sourceImage"].setBinding(view));
+            pass->drawIndexed({draw.ElemCount, 1, vertexOffset + draw.VtxOffset, 0, indexOffset + draw.IdxOffset});
         }
         vertexOffset += list->VtxBuffer.Size;
         indexOffset += list->IdxBuffer.Size;
     }
+    pass->end();
 }
 
 void EditorBackend::shutdown() noexcept
@@ -218,8 +241,7 @@ void EditorBackend::shutdown() noexcept
     pipeline.setNull();
     fontView.setNull();
     fontTexture.setNull();
-    fontSampler.setNull();
-    device = nullptr;
+    linearSampler.setNull();
     if (glfwBackendInitialized)
     {
         ImGui_ImplGlfw_Shutdown();

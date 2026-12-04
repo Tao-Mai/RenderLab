@@ -30,18 +30,12 @@ void EmissiveLights::init(rhi::IDevice& device)
             .entry  = "buildTriangleList",
         }
     );
-    rhiCheck(device.createBuffer(
-        {.size  = sizeof(uint32_t),
-         .usage = rhi::BufferUsage::ShaderResource | rhi::BufferUsage::CopyDestination},
-        nullptr,
-        instanceOffsets.writeRef()
-    ));
-    rhiCheck(device.createBuffer(
-        {.size  = kEmissiveTriangleStride,
-         .usage = rhi::BufferUsage::ShaderResource | rhi::BufferUsage::UnorderedAccess},
-        nullptr,
-        triangles.writeRef()
-    ));
+    instanceOffsets = createBuffer(
+        device, sizeof(uint32_t), rhi::BufferUsage::ShaderResource | rhi::BufferUsage::CopyDestination
+    );
+    triangles = createBuffer(
+        device, kEmissiveTriangleStride, rhi::BufferUsage::ShaderResource | rhi::BufferUsage::UnorderedAccess
+    );
 }
 
 void EmissiveLights::reset()
@@ -68,16 +62,13 @@ void EmissiveLights::prepare(
     const MaterialTable&         materials
 )
 {
-    if (!dirty)
-        return;
-
     std::vector<BuildParameters> emissiveMeshes;
     std::vector<uint32_t>        offsets(std::max<size_t>(draws.size(), 1), kInvalidLightIndex);
     triangleCount = 0;
     for (uint32_t index = 0; index < draws.size(); ++index)
     {
         const auto& draw = draws[index];
-        if (!materials.info(draw.materialIndex).emissive || draw.indexCount == 0)
+        if (!materials.info(draw.materialIndex).emissive)
             continue;
 
         const uint32_t count = draw.indexCount / 3;
@@ -97,13 +88,11 @@ void EmissiveLights::prepare(
         return;
 
     // Allocate a new buffer so binding gScene.lightCollection.triangleData (SRV) never aliases gTriangleData (UAV).
-    rhi::ComPtr<rhi::IBuffer> builtTriangles;
-    rhiCheck(device.createBuffer(
-        {.size  = uint64_t(triangleCount) * kEmissiveTriangleStride,
-         .usage = rhi::BufferUsage::ShaderResource | rhi::BufferUsage::UnorderedAccess},
-        nullptr,
-        builtTriangles.writeRef()
-    ));
+    auto builtTriangles = createBuffer(
+        device,
+        uint64_t(triangleCount) * kEmissiveTriangleStride,
+        rhi::BufferUsage::ShaderResource | rhi::BufferUsage::UnorderedAccess
+    );
 
     RenderContext context{.commands = &commands, .shaderManager = &shaders};
     for (const auto& mesh : emissiveMeshes)

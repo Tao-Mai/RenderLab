@@ -1,5 +1,4 @@
 #include "render/impl/postprocess/FalcorPostProcess/FalcorPostProcess.h"
-#include "editor/PassEditor.h"
 
 #include <algorithm>
 #include <cmath>
@@ -7,7 +6,7 @@
 #include <limits>
 
 bool FalcorPostProcess::drawSettings(
-    Gui::Widgets& widgets, FalcorPostProcessConfig& settings, const FalcorPostProcess&, const PassEditorContext&
+    Gui::Widgets& widgets, FalcorPostProcessConfig& settings, const FalcorPostProcess&
 )
 {
     using namespace falcorPostProcess;

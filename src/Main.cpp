@@ -1,7 +1,7 @@
 #include "Engine.h"
 #include "asset/AssetImporter.h"
 #include "asset/AssetManager.h"
-#include "core/Context.h"
+#include "core/Config.h"
 #include "core/Logger.h"
 
 #include <algorithm>
@@ -137,40 +137,31 @@ std::string importAsset(
 int main(int argc, char** argv)
 {
     logger::init(argv[0]);
-    std::filesystem::path sceneSource;
-    if (argc > 1 && std::string_view{argv[1]} == "--scene")
-    {
-        CHECK(argc == 3, "usage: RenderLab --scene <source.pyscene|source.pbrt|source.gltf|source.fbx>");
-        sceneSource = argv[2];
-        CHECK(!sceneSource.empty());
-    }
-    else if (argc > 1)
+
+    if (argc > 1)
     {
         CHECK(argc >= 3 && (argc - 3) % 2 == 0, "{}", kImportUsage);
         ImportOptions options{std::span<char* const>{argv + 3, static_cast<size_t>(argc - 3)}};
 
-        AssetManager assets;
-        context().assetManager = &assets;
-
-        Engine::loadConfig();
-        const auto assetRoot = Engine::assetRoot();
-        assets.init(assetRoot);
+        auto& config = ConfigManager::get();
+        auto& assets = AssetManager::get();
+        config.init();
+        assets.init();
 
         std::filesystem::path source{argv[2]};
         CHECK(!source.empty(), "asset source path is empty");
-        if (source.is_relative())
-        {
-            source = assetRoot.parent_path() / source;
-        }
+        source = config.resolveProjectPath(source);
+
         const auto importedId = importAsset(argv[1], source, options);
         LOG_INFO("imported asset ID: {}", importedId);
         assets.shutdown();
-        context().assetManager = nullptr;
+        config.shutdown(/*saveChanges=*/false);
 
         return 0;
     }
-    Engine engine;
-    engine.init(sceneSource);
+
+    auto& engine = Engine::get();
+    engine.init();
     engine.run();
     engine.shutdown();
 }

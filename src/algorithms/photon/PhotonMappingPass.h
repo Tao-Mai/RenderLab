@@ -22,8 +22,7 @@ private:
     static bool drawSettings(
         Gui::Widgets&            widgets,
         PhotonMappingSettings&   editedSettings,
-        const PhotonMappingPass& pass,
-        const PassEditorContext& context
+        const PhotonMappingPass& pass
     );
     void onSettingsChanged(const PhotonMappingSettings& previous);
 

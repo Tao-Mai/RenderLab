@@ -13,7 +13,7 @@ public:
     void execute(RenderContext* context, const RenderData& renderData) override;
 
 private:
-    static bool drawSettings(Gui::Widgets& widgets, bool& enabled, const DebugPass&, const PassEditorContext&);
+    static bool drawSettings(Gui::Widgets& widgets, bool& enabled, const DebugPass&);
 
     rhi::ComPtr<rhi::IRenderPipeline> pipeline;
 

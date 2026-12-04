@@ -2,6 +2,12 @@
 
 #include <glm/common.hpp>
 
+void Aabb::expand(const Aabb& other)
+{
+    min = glm::min(min, other.min);
+    max = glm::max(max, other.max);
+}
+
 Aabb Aabb::transformed(const glm::mat4& model) const
 {
     const glm::vec3 center      = glm::vec3{model * glm::vec4{(min + max) * 0.5f, 1.0f}};

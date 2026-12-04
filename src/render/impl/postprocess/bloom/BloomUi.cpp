@@ -1,7 +1,6 @@
 #include "render/impl/postprocess/bloom/Bloom.h"
-#include "editor/PassEditor.h"
 
-bool Bloom::drawSettings(Gui::Widgets& widgets, BloomSettings& bloom, const Bloom&, const PassEditorContext&)
+bool Bloom::drawSettings(Gui::Widgets& widgets, BloomSettings& bloom, const Bloom&)
 {
     bool edited = widgets.slider("Bloom intensity", bloom.intensity, 0.0f, 1.0f, "%.3f");
     widgets.tooltip("Fraction of scene light redistributed by bloom, not additive brightness.");

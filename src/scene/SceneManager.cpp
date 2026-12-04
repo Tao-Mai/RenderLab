@@ -1,30 +1,30 @@
 #include "scene/SceneManager.h"
 
 #include "asset/AssetManager.h"
-#include "asset/AssetImporter.h"
-#include "core/Context.h"
+#include "core/Config.h"
 #include "core/Logger.h"
 
 #include <utility>
 
-void SceneManager::loadDefaultScene() { load(context().config.initialScene); }
-
-void SceneManager::load(const Scene::ID& id) { load(context().assetManager->get(id)); }
-
-void SceneManager::load(const Scene& scene)
+void SceneManager::init()
 {
+    load(ConfigManager::get().settings.scene.initialScene);
+}
+
+void SceneManager::load(const Scene::ID& id)
+{
+    const auto& scene = AssetManager::get().get(id);
     CHECK(!scene.environmentMap || !scene.environmentMap->empty());
     CHECK(!scene.defaultLayer || !scene.defaultLayer->empty(), "empty default layer ID for scene '{}'", scene.id);
     for (const auto& object : scene.objects)
         CHECK(!object.meshId.empty(), "object '{}' requires a mesh", object.name);
 
     activeScene = scene;
-    sceneSource.reset();
     activeLayer = {};
     baseObjectCount = scene.objects.size();
     baseLightCount = scene.analyticLights.size();
 
-    const auto& selections = context().config.editor.sceneLayerSelections;
+    const auto& selections = ConfigManager::get().settings.scene.layerSelections;
     if (const auto selected = selections.find(activeScene.id.value); selected != selections.end())
         applyLayer(selected->second);
     else if (activeScene.defaultLayer)
@@ -33,17 +33,11 @@ void SceneManager::load(const Scene& scene)
     ++generation;
 }
 
-void SceneManager::loadSource(const std::filesystem::path& path)
-{
-    load(AssetImporter::loadScene({.source = path}));
-    sceneSource = std::filesystem::absolute(path).lexically_normal();
-}
-
 void SceneManager::setLayer(SceneLayer::ID id)
 {
     applyLayer(std::move(id));
 
-    auto& selections = context().config.editor.sceneLayerSelections;
+    auto& selections = ConfigManager::get().settings.scene.layerSelections;
     if (activeLayer.empty())
         selections.erase(activeScene.id.value);
     else
@@ -52,10 +46,10 @@ void SceneManager::setLayer(SceneLayer::ID id)
 
 void SceneManager::captureCamera()
 {
-    auto& assets = *context().assetManager;
+    auto& assets = AssetManager::get();
 
     // Keep live layers out of the asset; make the newest capture its startup camera.
-    auto savedScene = sceneSource ? activeScene : assets.get(activeScene.id);
+    auto savedScene = assets.get(activeScene.id);
     savedScene.camera = activeScene.camera;
     savedScene.cameraCaptures.push_back(activeScene.camera);
     assets.save(std::move(savedScene));
@@ -73,7 +67,7 @@ void SceneManager::applyLayer(SceneLayer::ID id)
     if (activeLayer == id)
         return;
 
-    const auto* layer = id.empty() ? nullptr : &context().assetManager->get(id);
+    const auto* layer = id.empty() ? nullptr : &AssetManager::get().get(id);
     if (layer)
     {
         CHECK(layer->baseScene == activeScene.id, "scene layer '{}' targets '{}'", layer->id, layer->baseScene);
@@ -96,9 +90,11 @@ void SceneManager::applyLayer(SceneLayer::ID id)
 
 void SceneManager::shutdown() noexcept
 {
+    ConfigManager::get().settings.scene.initialScene = activeScene.id;
+
     activeScene = {};
-    sceneSource.reset();
     activeLayer = {};
     baseObjectCount = 0;
     baseLightCount = 0;
+    generation = 0;
 }

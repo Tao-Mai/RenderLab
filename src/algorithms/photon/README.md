@@ -1,7 +1,7 @@
 # Photon Mapping
 
 在 `Render graph` 中选择 `Photon Mapping`。配置枚举为 `PhotonMapping`，参数保存在
-`renderer.graphs.photonMapping.passes.photonMapping`：
+`renderer.graphs.PhotonMapping.passes.photonMapping`：
 
 | 参数 | 默认值 | 含义 |
 | --- | --- | --- |

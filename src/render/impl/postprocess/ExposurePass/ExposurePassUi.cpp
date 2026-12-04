@@ -1,8 +1,7 @@
 #include "render/impl/postprocess/ExposurePass/ExposurePass.h"
-#include "editor/PassEditor.h"
 
 bool ExposurePass::drawSettings(
-    Gui::Widgets& widgets, ExposurePassSettings& exposure, const ExposurePass&, const PassEditorContext&
+    Gui::Widgets& widgets, ExposurePassSettings& exposure, const ExposurePass&
 )
 {
     bool edited = widgets.dropdown("Exposure mode", exposure.mode, {"Manual", "Automatic"});

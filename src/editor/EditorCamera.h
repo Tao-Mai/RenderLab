@@ -1,12 +1,11 @@
 #pragma once
 
 #include "core/utils/NonCopyable.h"
-#include "scene/Camera.h"
 
 class EditorCamera : private NonCopyable
 {
 public:
-    explicit EditorCamera(Camera& config) : data(config) {}
+    EditorCamera() = default;
 
     EditorCamera(EditorCamera&&) = delete;
 
@@ -21,7 +20,6 @@ public:
 private:
     void setLooking(bool enabled);
 
-    Camera& data;
     bool                inputEnabled   = true;
     bool                looking        = false;
     bool                freeMovement   = false;

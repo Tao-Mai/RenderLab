@@ -15,12 +15,9 @@ constexpr uint32_t kMaxAnalyticLights = 65536;
 
 void AnalyticLights::init(rhi::IDevice& device)
 {
-    rhiCheck(device.createBuffer(
-        {.size  = sizeof(LightData),
-         .usage = rhi::BufferUsage::ShaderResource | rhi::BufferUsage::CopyDestination},
-        nullptr,
-        lightBuffer.writeRef()
-    ));
+    lightBuffer = createBuffer(
+        device, sizeof(LightData), rhi::BufferUsage::ShaderResource | rhi::BufferUsage::CopyDestination
+    );
 }
 
 void AnalyticLights::reset()
@@ -58,23 +55,28 @@ bool AnalyticLights::update(
         default: std::unreachable();
         }
 
-        CHECK(
-            std::isfinite(light.openingAngle) && light.openingAngle >= 0.0f && light.openingAngle <= glm::pi<float>(),
-            "invalid opening angle for light '{}'",
-            light.name
-        );
-        CHECK(
-            std::isfinite(light.penumbraAngle) && light.penumbraAngle >= 0.0f &&
-                light.penumbraAngle <= light.openingAngle,
-            "invalid penumbra angle for light '{}'",
-            light.name
-        );
+        data.posW = light.transform.position;
+        data.dirW = glm::normalize(light.transform.rotation * glm::vec3{0, 0, -1});
 
-        data.posW            = light.transform.position;
-        data.dirW            = glm::normalize(light.transform.rotation * glm::vec3{0, 0, -1});
-        data.openingAngle    = light.openingAngle;
-        data.cosOpeningAngle = std::cos(light.openingAngle);
-        data.penumbraAngle   = light.penumbraAngle;
+        if (light.type == AnalyticLightType::Point)
+        {
+            CHECK(
+                std::isfinite(light.openingAngle) && light.openingAngle >= 0.0f &&
+                    light.openingAngle <= glm::pi<float>(),
+                "invalid opening angle for light '{}'",
+                light.name
+            );
+            CHECK(
+                std::isfinite(light.penumbraAngle) && light.penumbraAngle >= 0.0f &&
+                    light.penumbraAngle <= light.openingAngle,
+                "invalid penumbra angle for light '{}'",
+                light.name
+            );
+
+            data.openingAngle    = light.openingAngle;
+            data.cosOpeningAngle = std::cos(light.openingAngle);
+            data.penumbraAngle   = light.penumbraAngle;
+        }
 
         float intensity = light.intensity;
         CHECK(std::isfinite(intensity) && intensity >= 0.0f, "invalid intensity for light '{}'", light.name);

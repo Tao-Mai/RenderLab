@@ -18,7 +18,6 @@
 #include <vector>
 
 struct GpuEnvironmentMap;
-class AssetManager;
 class GpuMesh;
 class RenderResourceManager;
 
@@ -62,7 +61,6 @@ public:
 
     void init(
         rhi::IDevice&          device,
-        const AssetManager&    assets,
         RenderResourceManager& resources,
         ShaderManager&         shaders
     );
@@ -70,7 +68,7 @@ public:
     void shutdown() noexcept;
 
     SceneUpdateFlags update(
-        const Scene& source, uint64_t sceneGeneration, glm::uvec2 extent, rhi::ICommandEncoder& commands
+        const Scene& source, glm::uvec2 extent, rhi::ICommandEncoder& commands
     );
 
     void bindSceneData(rhi::IShaderObject& object, rhi::IAccelerationStructure* tlas) const;
@@ -79,11 +77,10 @@ public:
     [[nodiscard]] rhi::IAccelerationStructure* prepareRayTracing(rhi::ICommandEncoder& commands);
     void                                       prepareEmissiveLights(rhi::ICommandEncoder& commands);
 
-    [[nodiscard]] uint64_t             sceneGeneration() const { return generation; }
     [[nodiscard]] const Aabb&          getSceneBounds() const { return sceneBounds; }
     [[nodiscard]] BoundingSphere       getBoundingSphere() const;
     [[nodiscard]] ShaderDefines        getLightingDefines() const;
-    [[nodiscard]] uint32_t             analyticLightCount() const { return lightCount; }
+    [[nodiscard]] uint32_t             analyticLightCount() const { return static_cast<uint32_t>(analytic.data().size()); }
     [[nodiscard]] uint32_t             localAnalyticLightCount() const { return analytic.getLocalLightCount(); }
     [[nodiscard]] bool                 hasEnvironment() const { return environment != nullptr; }
     [[nodiscard]] bool                 useAnalyticLights() const { return !analytic.data().empty(); }
@@ -98,19 +95,29 @@ private:
         uint32_t ibBaseOffset;
     };
 
+    struct ObjectDiff
+    {
+        bool geometryChanged         = false;
+        bool meshSetChanged          = false;
+        bool materialBindingsChanged = false;
+        bool opacityChanged          = false;
+    };
+
     void             clearSceneState();
     SceneUpdateFlags updateObjects(std::span<const Object> objects, rhi::ICommandEncoder& commands);
+    ObjectDiff       rebuildDraws(
+        std::span<const Object> objects, bool resolveMaterials, bool meshLayoutChanged, rhi::ICommandEncoder& commands
+    );
     bool             updateEnvironment(const Scene& source, rhi::ICommandEncoder& commands);
-    SceneUpdateFlags updateGlobals(const Camera& camera, glm::uvec2 extent);
+    SceneUpdateFlags updateCamera(const Camera& camera, glm::uvec2 extent);
     void             uploadGeometryBuffers(rhi::ICommandEncoder& commands);
     void             uploadInstanceData(rhi::ICommandEncoder& commands);
 
     rhi::IDevice*          device    = nullptr;
-    const AssetManager*    assets    = nullptr;
     RenderResourceManager* resources = nullptr;
     ShaderManager*         shaders   = nullptr;
 
-    uint64_t                               generation = 0;
+    bool                                   firstUpdate = true;
     std::optional<EnvironmentMapAsset::ID> environmentMapId;
     const GpuEnvironmentMap*               environment = nullptr;
     std::vector<GpuDraw>                   draws;
@@ -123,7 +130,6 @@ private:
     glm::uvec2                             cameraExtent{0};
 
     CameraData                  cameraData;
-    uint32_t                    lightCount = 0;
     AnalyticLights              analytic;
     EmissiveLights              emissive;
     MaterialTable               materialTable;

@@ -6,7 +6,6 @@
 #include "asset/import/PbrtImport.h"
 #include "asset/import/PysceneImport.h"
 #include "asset/import/ImportId.h"
-#include "core/Context.h"
 
 #include <algorithm>
 #include <cctype>
@@ -138,7 +137,7 @@ MeshAsset::ID ModelImport::saveMesh(AssetImporter::PreparedMesh&& prepared, cons
     mesh.meshIndex   = prepared.meshIndex;
     mesh.importScale = setting.importScale;
     mesh.bounds      = calculateBounds(prepared.geometry);
-    mesh.geometry    = context().assetManager->writeGeometry(meshId, prepared.geometry);
+    mesh.geometry    = AssetManager::get().writeGeometry(meshId, prepared.geometry);
     mesh.submeshes.reserve(prepared.submeshes.size());
     for (const auto& submesh : prepared.submeshes)
     {
@@ -147,7 +146,7 @@ MeshAsset::ID ModelImport::saveMesh(AssetImporter::PreparedMesh&& prepared, cons
         CHECK(slot < ids.size());
         mesh.submeshes.push_back({submesh.firstIndex, submesh.indexCount, ids[slot]});
     }
-    const auto id = context().assetManager->save(std::move(mesh));
+    const auto id = AssetManager::get().save(std::move(mesh));
     LOG_INFO(
         "Import mesh '{}' completed as '{}' in {:.1f}s",
         source.string(),

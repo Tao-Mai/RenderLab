@@ -6,30 +6,35 @@
 
 struct GLFWwindow;
 
-class Window : private NonCopyable
+class Window final : private NonCopyable
 {
 public:
-    Window() = default;
-    ~Window();
+    [[nodiscard]] static Window& get()
+    {
+        static Window instance;
 
+        return instance;
+    }
 
-    void init(int width, int height, const char* title);
+    void init();
     void shutdown() noexcept;
 
-    static void pollEvents();
-    static void waitEvents();
+    void pollEvents();
+    void waitEvents();
     [[nodiscard]] bool shouldClose() const;
-    void requestClose() const;
+    void requestClose();
 
     [[nodiscard]] std::pair<int, int> size() const;
     [[nodiscard]] std::pair<int, int> framebufferSize() const;
-    void resizeCentered(int width, int height) const;
 
     [[nodiscard]] std::pair<double, double> cursorPosition() const;
-    void setCursorCaptured(bool captured) const;
+    void setCursorCaptured(bool captured);
 
     [[nodiscard]] GLFWwindow* nativeHandle() const { return handle; }
 
 private:
+    Window() = default;
+    ~Window() = default;
+
     GLFWwindow* handle = nullptr;
 };

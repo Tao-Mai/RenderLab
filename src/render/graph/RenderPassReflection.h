@@ -37,18 +37,11 @@ public:
         // An empty matchInput selects the graph defaults for the requested texture properties.
         std::string matchInput{};
         TextureMatch textureMatch = TextureMatch::None;
-
-        [[nodiscard]] const rhi::TextureDesc& texture() const { return std::get<rhi::TextureDesc>(resource); }
     };
 
     RenderPassReflection() = default;
     explicit RenderPassReflection(std::span<const Field> fields);
 
-    void addField(Field field);
-    void addInput(std::string name, ResourceDesc resource, bool optional = false);
-    void addOutput(std::string name, ResourceDesc resource, bool optional = false);
-    void addInputOutput(std::string name, ResourceDesc resource);
-    void addInternal(std::string name, ResourceDesc resource);
     void addTextureInput(
         std::string       name,
         rhi::Format       format     = rhi::Format::Undefined,
@@ -76,6 +69,8 @@ public:
     [[nodiscard]] const Field* getField(std::string_view name) const;
 
 private:
+    void addExtentTexture(std::string name, rhi::Format format, rhi::TextureUsage extraUsage, Visibility visibility);
+
     std::vector<Field> ports;
 };
 

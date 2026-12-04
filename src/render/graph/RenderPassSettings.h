@@ -1,7 +1,6 @@
 #pragma once
 
 #include "editor/Gui.h"
-#include "editor/PassEditor.h"
 #include "render/graph/RenderPass.h"
 #include "render/graph/RenderPassOptions.h"
 
@@ -41,14 +40,11 @@ constexpr RenderPass::SettingsBinding bind(std::string_view key)
                 }
             },
             .drawEditor =
-                [](const RenderPass&        pass,
-                   const PassEditorContext& context,
-                   Gui::Widgets&            widgets,
-                   RenderPassOptions&       options)
+                [](const RenderPass& pass, Gui::Widgets& widgets, RenderPassOptions& options)
             {
                 const auto key    = pass.getSettingsBinding().key;
                 auto       edited = options.get<Settings>(key);
-                if (Draw(widgets, edited, static_cast<const Pass&>(pass), context))
+                if (Draw(widgets, edited, static_cast<const Pass&>(pass)))
                     options.set(key, edited);
             },
         };

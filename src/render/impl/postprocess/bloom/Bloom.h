@@ -58,7 +58,7 @@ private:
     std::vector<Filter> filters;
 
     static bool drawSettings(
-        Gui::Widgets& widgets, BloomSettings& settings, const Bloom& pass, const PassEditorContext& context
+        Gui::Widgets& widgets, BloomSettings& settings, const Bloom& pass
     );
 
     static const RenderPassReflection::Field kPorts[2];

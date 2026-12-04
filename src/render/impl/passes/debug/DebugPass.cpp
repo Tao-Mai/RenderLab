@@ -52,7 +52,7 @@ DebugPass::DebugPass(rhi::ComPtr<rhi::IDevice> device) :
 {
 }
 
-bool DebugPass::drawSettings(Gui::Widgets& widgets, bool& enabled, const DebugPass&, const PassEditorContext&)
+bool DebugPass::drawSettings(Gui::Widgets& widgets, bool& enabled, const DebugPass&)
 {
     return widgets.checkbox("Show analytic lights", enabled);
 }

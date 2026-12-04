@@ -2,9 +2,7 @@
 
 #include "render/graph/RenderPass.h"
 
-void pass_editor::draw(
-    const RenderPass& pass, const PassEditorContext& context, Gui::Widgets& widgets, RenderPassOptions& options
-)
+void pass_editor::draw(const RenderPass& pass, Gui::Widgets& widgets, RenderPassOptions& options)
 {
     const auto draw = pass.getSettingsBinding().drawEditor;
     if (!draw)
@@ -14,5 +12,5 @@ void pass_editor::draw(
     if (!section)
         return;
 
-    draw(pass, context, widgets, options);
+    draw(pass, widgets, options);
 }

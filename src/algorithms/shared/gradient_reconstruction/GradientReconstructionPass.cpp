@@ -1,4 +1,4 @@
-#include "algorithms/gdmlt/GradientReconstructionPass.h"
+#include "algorithms/shared/gradient_reconstruction/GradientReconstructionPass.h"
 
 #include "render/RhiUtils.h"
 #include "render/graph/RenderPassSettings.h"
@@ -12,21 +12,74 @@ constexpr float kRelaxation = 1.6f;
 }  // namespace
 
 GradientReconstructionPass::GradientReconstructionPass(rhi::ComPtr<rhi::IDevice> targetDevice) :
+    GradientReconstructionPass(
+        std::move(targetDevice),
+        pass_settings::bind<&GradientReconstructionPass::settings, &GradientReconstructionPass::drawSettings>(
+            "gradientReconstruction"
+        )
+    )
+{
+}
+
+GradientReconstructionPass::GradientReconstructionPass(
+    rhi::ComPtr<rhi::IDevice> targetDevice, SettingsBinding settingsBinding
+) :
     RenderPass(
         std::move(targetDevice),
         {
-            .type = "GradientReconstruction",
-            .settings =
-                pass_settings::bind<&GradientReconstructionPass::settings, &GradientReconstructionPass::drawSettings>(
-                    "gdMlt"
-                ),
+            .type     = "GradientReconstruction",
+            .settings = settingsBinding,
         }
     ),
-    initializeProgram(*device, {.source = "algorithms/gdmlt/shaders/poisson_initialize.slang"}),
-    weightsProgram(*device, {.source = "algorithms/gdmlt/shaders/poisson_weights.slang"}),
-    solveProgram(*device, {.source = "algorithms/gdmlt/shaders/poisson_solve.slang"}),
-    composeProgram(*device, {.source = "algorithms/gdmlt/shaders/poisson_compose.slang"})
+    initializeProgram(
+        *device, {.source = "algorithms/shared/gradient_reconstruction/shaders/poisson_initialize.slang"}
+    ),
+    weightsProgram(*device, {.source = "algorithms/shared/gradient_reconstruction/shaders/poisson_weights.slang"}),
+    solveProgram(*device, {.source = "algorithms/shared/gradient_reconstruction/shaders/poisson_solve.slang"}),
+    composeProgram(*device, {.source = "algorithms/shared/gradient_reconstruction/shaders/poisson_compose.slang"})
 {
+}
+
+void GradientReconstructionPass::setSettings(const GradientReconstructionSettings& nextSettings)
+{
+    nextSettings.validate();
+    settings = nextSettings;
+}
+
+bool GradientReconstructionPass::drawSettings(
+    Gui::Widgets&                   widgets,
+    GradientReconstructionSettings& edited,
+    const GradientReconstructionPass&
+)
+{
+    bool changed = widgets.slider("Primal weight (alpha)", edited.alpha, 0.01f, 4.0f);
+    changed |= drawSolverControls(widgets, edited);
+
+    return changed;
+}
+
+bool GradientReconstructionPass::drawSolverControls(Gui::Widgets& widgets, GradientReconstructionSettings& edited)
+{
+    bool changed = widgets.dropdown("Reconstruction", edited.reconstruction, {"L2", "L1 (IRLS)", "Primal"});
+    widgets.tooltip("L2 fits squared residuals. L1 reduces gradient outliers. Primal shows the sampled image.");
+    changed |= widgets.slider(
+        "Solver iterations",
+        edited.solverIterations,
+        1u,
+        GradientReconstructionSettings::kMaxSolverIterations
+    );
+    if (edited.reconstruction == GradientReconstruction::L1)
+    {
+        changed |= widgets.slider(
+            "IRLS iterations",
+            edited.irlsIterations,
+            1u,
+            GradientReconstructionSettings::kMaxIrlsIterations
+        );
+        changed |= widgets.slider("IRLS epsilon", edited.irlsEpsilon, 0.00001f, 0.1f);
+    }
+
+    return changed;
 }
 
 RenderPassReflection GradientReconstructionPass::reflect(const ResourceCache::DefaultProperties&)
@@ -69,7 +122,14 @@ void GradientReconstructionPass::execute(RenderContext* context, const RenderDat
             var["params"]["frameDim"] = dims;
             var["params"]["alpha"]    = settings.alpha;
             var.bindTextures(
-                data, {"primal", "gradientX", "gradientY", "solution", "primalWeights", "horizontalWeights", "verticalWeights"}
+                data,
+                {"primal",
+                 "gradientX",
+                 "gradientY",
+                 "solution",
+                 "primalWeights",
+                 "horizontalWeights",
+                 "verticalWeights"}
             );
         };
 

@@ -105,9 +105,8 @@ include(cmake/Shaders.cmake)
 find_package(ZLIB REQUIRED)
 
 add_library(RenderLabCore STATIC
+    src/core/Config.cpp
     src/core/Config.h
-    src/core/Context.cpp
-    src/core/Context.h
     src/core/Logger.h
     src/core/ds/DirectedGraph.h
     src/core/ds/DirectedGraphTraversal.h
@@ -160,6 +159,8 @@ add_library(RenderLabCore STATIC
     src/core/math/Bounds.cpp
     src/core/utils/NonCopyable.h
     src/core/utils/Timer.cpp
+    src/render/RenderConfig.cpp
+    src/render/RenderConfig.h
     src/render/RenderContext.h
     src/render/RhiUtils.h
     src/render/GpuScene.cpp
@@ -207,6 +208,7 @@ add_library(RenderLabCore STATIC
     src/render/graph/RenderPass.cpp
     src/render/graph/RenderPassReflection.cpp
     src/render/graph/RenderPassReflection.h
+    src/render/graph/GraphParameters.h
     src/render/graph/RenderPassOptions.h
     src/render/graph/RenderPassStandardFlags.h
     src/render/graph/RenderGraphCompiler.cpp
@@ -222,9 +224,26 @@ add_library(RenderLabCore STATIC
 target_sources(RenderLabCore PRIVATE
     src/algorithms/AlgorithmRegistry.cpp
     src/algorithms/AlgorithmRegistry.h
+    src/algorithms/restir/PT/RestirPtGraph.cpp
+    src/algorithms/restir/PT/RestirPtGraph.h
+    src/algorithms/control_variates/ImageSpaceControlVariatesGraph.cpp
+    src/algorithms/control_variates/ImageSpaceControlVariatesGraph.h
+    src/algorithms/path_reuse/PathReuseGraph.cpp
+    src/algorithms/path_reuse/PathReuseGraph.h
+    src/algorithms/photon/PhotonMappingGraph.cpp
+    src/algorithms/photon/PhotonMappingGraph.h
+    src/algorithms/bdpt/BdptGraph.cpp
+    src/algorithms/bdpt/BdptGraph.h
+    src/algorithms/restir/RestirPathTracerGraph.cpp
+    src/algorithms/restir/RestirPathTracerGraph.h
+    src/algorithms/minimal/MinimalPathTracerGraph.cpp
+    src/algorithms/minimal/MinimalPathTracerGraph.h
 
     src/algorithms/shared/AlgorithmGraph.cpp
     src/algorithms/shared/AlgorithmGraph.h
+    src/algorithms/shared/gradient_reconstruction/GradientReconstructionPass.cpp
+    src/algorithms/shared/gradient_reconstruction/GradientReconstructionPass.h
+    src/algorithms/shared/gradient_reconstruction/GradientReconstructionSettings.h
 
     src/algorithms/minimal/MinimalPathTracerPass.cpp
     src/algorithms/minimal/MinimalPathTracerPass.h
@@ -232,6 +251,7 @@ target_sources(RenderLabCore PRIVATE
 
     src/algorithms/restir/RestirPathTracerPass.cpp
     src/algorithms/restir/RestirPathTracerPass.h
+    src/algorithms/restir/PT/RestirPtPass.cpp
 
     src/algorithms/bdpt/BdptPass.cpp
     src/algorithms/bdpt/BdptPass.h
@@ -251,8 +271,12 @@ target_sources(RenderLabCore PRIVATE
     src/algorithms/gdmlt/GdMltPass.h
     src/algorithms/gdmlt/GdMltSettings.h
     src/algorithms/gdmlt/GdMltUi.cpp
-    src/algorithms/gdmlt/GradientReconstructionPass.cpp
-    src/algorithms/gdmlt/GradientReconstructionPass.h
+
+    src/algorithms/gdpt/GdptGraph.cpp
+    src/algorithms/gdpt/GdptGraph.h
+    src/algorithms/gdpt/GdptPass.cpp
+    src/algorithms/gdpt/GdptPass.h
+    src/algorithms/gdpt/GdptSettings.h
 
     src/algorithms/control_variates/ImageSpaceControlVariatesPass.cpp
     src/algorithms/control_variates/ImageSpaceControlVariatesPass.h

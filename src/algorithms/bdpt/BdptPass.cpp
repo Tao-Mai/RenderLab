@@ -49,7 +49,7 @@ BdptPass::BdptPass(rhi::ComPtr<rhi::IDevice> targetDevice) :
 }
 
 bool BdptPass::drawSettings(
-    Gui::Widgets& widgets, BdptSettings& editedSettings, const BdptPass&, const PassEditorContext&
+    Gui::Widgets& widgets, BdptSettings& editedSettings, const BdptPass&
 )
 {
     bool changed = widgets.slider("Max path length", editedSettings.maxPathLength, 1u, BdptSettings::kMaxPathLength);

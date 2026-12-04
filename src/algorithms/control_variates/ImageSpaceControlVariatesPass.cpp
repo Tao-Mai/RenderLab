@@ -50,7 +50,7 @@ bool changesVisibilityOrEmission(const MaterialTable& previous, const MaterialTa
 }
 }  // namespace
 
-ImageSpaceControlVariatesPass::ImageSpaceControlVariatesPass(rhi::ComPtr<rhi::IDevice> targetDevice, bool accumulate) :
+ImageSpaceControlVariatesPass::ImageSpaceControlVariatesPass(rhi::ComPtr<rhi::IDevice> targetDevice) :
     RenderPass(
         std::move(targetDevice),
         {
@@ -70,8 +70,7 @@ ImageSpaceControlVariatesPass::ImageSpaceControlVariatesPass(rhi::ComPtr<rhi::ID
     iterateProgram(*device, {.source = "algorithms/control_variates/shaders/iterate.slang"}),
     poissonProgram(*device, {.source = "algorithms/control_variates/shaders/poisson.slang"}),
     resolveProgram(*device, {.source = "algorithms/control_variates/shaders/resolve.slang"}),
-    rerenderProgram(*device, {.source = "algorithms/control_variates/shaders/rerender.slang"}),
-    accumulate(accumulate)
+    rerenderProgram(*device, {.source = "algorithms/control_variates/shaders/rerender.slang"})
 {
 }
 
@@ -87,7 +86,7 @@ void ImageSpaceControlVariatesPass::resetHistory()
 void ImageSpaceControlVariatesPass::onSettingsChanged(const ImageSpaceControlVariatesSettings& previous)
 {
     optionsChanged = true;
-    if (settings.mode != previous.mode || settings.maxBounces != previous.maxBounces ||
+    if (settings.accumulate != previous.accumulate || settings.mode != previous.mode || settings.maxBounces != previous.maxBounces ||
         settings.seed != previous.seed || settings.controlSamples != previous.controlSamples)
         resetHistory();
     if (settings.mode != previous.mode)
@@ -146,7 +145,7 @@ void ImageSpaceControlVariatesPass::sample(
     const bool     capture = mode == kCaptureMode;
     const uint32_t index   = capture ? controlSampleCount : sampleCount;
     const uint32_t seed    = settings.seed + (capture ? kControlSeedOffset : 0u) +
-        (!accumulate && !capture ? frameIndex * settings.samplesPerFrame : 0u);
+        (!settings.accumulate && !capture ? frameIndex * settings.samplesPerFrame : 0u);
 
     sampleProgram.addDefines(scene->getLightingDefines());
     sampleProgram.dispatch(
@@ -302,7 +301,7 @@ void ImageSpaceControlVariatesPass::execute(RenderContext* context, const Render
         return;
     }
 
-    if (!accumulate)
+    if (!settings.accumulate)
         sampleCount = 0;
     sample(
         context,

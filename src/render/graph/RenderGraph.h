@@ -4,6 +4,7 @@
 #include <glm/vec2.hpp>
 
 #include "core/ds/DirectedGraph.h"
+#include "render/graph/GraphParameters.h"
 #include "render/graph/RenderGraphCompiler.h"
 #include "render/graph/RenderGraphExe.h"
 
@@ -14,6 +15,8 @@
 #include <string_view>
 #include <unordered_map>
 #include <vector>
+
+struct RenderGraphConfiguration;
 
 class RenderGraph
 {
@@ -35,29 +38,43 @@ public:
         return nameToIndex.contains(name);
     }
 
-    [[nodiscard]] bool                        isGraphOutput(std::string_view name) const;
     [[nodiscard]] rhi::ComPtr<rhi::IResource> getOutput(std::string_view name);
     [[nodiscard]] rhi::ComPtr<rhi::IResource> getOutput(uint32_t index);
     [[nodiscard]] rhi::ComPtr<rhi::ITexture>  getOutputTexture(std::string_view name);
     [[nodiscard]] rhi::ComPtr<rhi::ITexture>  getOutputTexture(uint32_t index);
-    [[nodiscard]] size_t                      getOutputCount() const { return outputs.size(); }
     [[nodiscard]] std::string                 getOutputName(size_t index) const;
     [[nodiscard]] bool                        hasSameTopology(const RenderGraph& other) const;
 
-    [[nodiscard]] const std::string&      getName() const { return name; }
-    [[nodiscard]] uint32_t                getMaxFramesInFlight() const { return exe->getMaxFramesInFlight(); }
-    [[nodiscard]] RenderData::Dictionary& getPassesDictionary() { return passesDictionary; }
-    [[nodiscard]] bool                    needsCompilation() const { return !exe || recompile; }
+    [[nodiscard]] const rhi::ComPtr<rhi::IDevice>& getDevice() const { return device; }
+    [[nodiscard]] const std::string& getName() const { return name; }
+    [[nodiscard]] bool               needsCompilation() const { return !exe || recompile; }
+    [[nodiscard]] bool               hasExecutable() const { return exe != nullptr; }
 
     void onResize(glm::uvec2 extent, rhi::Format format);
     void setScene(GpuScene* nextScene);
     void onSceneUpdates(RenderContext* context, SceneUpdateFlags updates);
     void compile(RenderContext* context);
-    void execute(RenderContext* context);
-    void renderUI(const PassEditorContext& context, Gui::Widgets& widgets, RenderPassOptions& options);
+    void execute(RenderContext* context, RenderPassRefreshFlags refreshFlags = RenderPassRefreshFlags::None);
+
+    template<class Settings>
+    [[nodiscard]] Settings bindSettings(const GraphParameters& parameters)
+    {
+        drawSettings = [](Gui::Widgets& widgets, GraphParameters& edited, std::string_view graphName)
+        {
+            auto settings = edited.get<Settings>(graphName);
+            if (settings.renderUI(widgets))
+                edited = GraphParameters::from(settings);
+        };
+
+        return parameters.get<Settings>(name);
+    }
+
+    void renderUI(Gui::Widgets& widgets, RenderGraphConfiguration& configuration);
 
 private:
     friend class RenderGraphCompiler;
+
+    void (*drawSettings)(Gui::Widgets&, GraphParameters&, std::string_view) = nullptr;
 
     struct EdgeData
     {
@@ -79,19 +96,19 @@ private:
         bool operator==(const GraphOut&) const = default;
     };
 
-    [[nodiscard]] uint32_t getEdge(std::string_view source, std::string_view target) const;
-    [[nodiscard]] bool     isGraphOutput(const GraphOut& output) const;
+    [[nodiscard]] uint32_t getEdge(
+        uint32_t sourceId, std::string_view srcField, uint32_t targetId, std::string_view dstField
+    ) const;
 
-    rhi::ComPtr<rhi::IDevice>                  device;
-    std::string                                name;
-    std::unique_ptr<DirectedGraph>             graph;
+    rhi::ComPtr<rhi::IDevice>                    device;
+    std::string                                  name;
+    std::unique_ptr<DirectedGraph>               graph;
     std::map<std::string, uint32_t, std::less<>> nameToIndex;
-    std::unordered_map<uint32_t, EdgeData>     edgeData;
-    std::unordered_map<uint32_t, NodeData>     nodeData;
-    std::vector<GraphOut>                      outputs;
-    RenderData::Dictionary                     passesDictionary;
-    std::unique_ptr<RenderGraphExe>            exe;
-    ResourceCache::DefaultProperties           defaultResourceProps;
-    GpuScene*                                  scene     = nullptr;
-    bool                                       recompile = false;
+    std::unordered_map<uint32_t, EdgeData>       edgeData;
+    std::unordered_map<uint32_t, NodeData>       nodeData;
+    std::vector<GraphOut>                        outputs;
+    std::unique_ptr<RenderGraphExe>              exe;
+    ResourceCache::DefaultProperties             defaultResourceProps;
+    GpuScene*                                    scene     = nullptr;
+    bool                                         recompile = false;
 };

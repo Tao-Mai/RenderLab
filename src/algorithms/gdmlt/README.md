@@ -13,7 +13,7 @@
 ## 使用与配置
 
 在 `Render graph` 选择 **Gradient-Domain MLT**，或将 `config/config.json` 中的
-`renderer.graph` 设为 `GdMlt`。参数保存在 `renderer.graphs.gdMlt.passes.gdMlt`。
+`renderer.graph` 设为 `GdMlt`。参数保存在 `renderer.graphs.GdMlt.passes.gdMlt`。
 
 图结构为：
 
@@ -31,6 +31,7 @@ VBufferPass -------------------------------------------------------> Debug
 | 参数 | 默认值 | 含义 |
 | --- | --- | --- |
 | `maxPathLength` | 8 | 相机到光源的最大边数，1 到 20；不同于 Minimal 的间接反弹数。 |
+| `accumulate` | true | 在重建前跨帧累积采样结果。 |
 | `chainCount` | 4096 | GPU 并行链数，1 到 65536。 |
 | `bootstrapSamples` | 65536 | 初始化的独立路径样本数，支持非二次幂。 |
 | `mutationsPerFrame` | 16 | 每条链每帧的突变次数，1 到 256。 |
@@ -47,7 +48,7 @@ VBufferPass -------------------------------------------------------> Debug
 所有 JSON 字段均为必填，缺失字段明确报错。已同步所有现有 graph 的配置，未增加旧配置读取分支。
 相机、场景、尺寸和采样参数变化会重新 bootstrap 并清除累积；链数、路径长度和 bootstrap 数变化还会重建缓冲。
 只修改重建模式、求解次数和 IRLS 参数时保留采样历史，可以比较同一组观测的重建结果。
-关闭 Graph 的 accumulation 后，链继续演化，但只显示当前帧的样本。
+关闭 `gdMlt` Pass 的 **Accumulate samples** 后，链继续演化，但只显示当前帧的样本。
 Graph 不再额外添加 `AccumulatePass`，避免反复累积已经包含历史的估计。
 
 ## 实现过程

@@ -5,7 +5,7 @@
 渲染模块接收场景快照和编辑器输入。C++ 代码创建 Pass 并连接资源端口，Renderer 准备 GPU 数据并交由 RenderGraph 调度。
 
 `RenderLabCore` 统一编译 GPU 资源、RenderGraph、公共 Pass 和算法，由根目录 `CMakeLists.txt` 管理。公共渲染代码位于 [src/render](../src/render/)，算法的 Graph、Pass、参数与 Slang 源码集中在 [src/algorithms](../src/algorithms/) 对应目录。
-MinimalPathTracerPass 渲染场景，内置渲染图将其 HDR 颜色接入后处理。窗口呈现渲染图的首个输出，编辑器 UI 叠加在场景颜色上。 [路径追踪](../src/algorithms/minimal/README.md) · [算法注册](../src/algorithms/AlgorithmRegistry.cpp)
+MinimalPathTracerPass 渲染场景，内置渲染图将其 HDR 颜色接入后处理。Renderer 将渲染图的首个输出绘制到整个主窗口，编辑器在场景上叠加 UI。 [路径追踪](../src/algorithms/minimal/README.md) · [算法注册](../src/algorithms/AlgorithmRegistry.cpp)
 
 Renderer 每帧提交 Scene。GpuScene 比较场景对象和资产版本，按子网格更新 GPU 实例和材质绑定。网格与子网格范围对应的 BLAS 可复用，实例几何或变换变化时重建 TLAS。相机、光源和材质数据通过具名绑定传给 Slang。 [场景更新](../src/render/GpuScene.cpp)
 
@@ -18,7 +18,7 @@ Renderer 每帧提交 Scene。GpuScene 比较场景对象和资产版本，按�
 
 曝光状态保存在 GPU 缓冲中，由 ToneMappingPass 直接读取并作用于线性 HDR 结果。两个 Pass 共用 [ExposureState](../src/render/impl/postprocess/exposure_state.slang) 的布局。曝光补偿同时适用于两种模式，曝光调整保留离线光照累计。
 
-- 默认两帧在途，离线光追使用一个槽位；FrameContext 以 RHI Fence 等待槽位完成。
+- Renderer 允许最多两帧在途，复用帧槽位前等待该槽位上一次提交的 Fence。
 - GpuResources 保留图像、缓冲的稳定 handle、容量与历史版本，Pass 通过 getImage / getBuffer 访问。
 - CPU 上传数据由 RHI encoder 复制，原生 staging 分配、资源状态和读写同步由 slang-rhi 管理。
 - Renderer 直接获取和呈现 Surface 返回的原生纹理。

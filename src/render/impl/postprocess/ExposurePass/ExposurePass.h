@@ -14,6 +14,7 @@ public:
     explicit ExposurePass(rhi::ComPtr<rhi::IDevice> device);
 
     void compile(RenderContext* context, const CompileData& compileData) override;
+    void setScene(GpuScene* nextScene) override;
     void execute(RenderContext* renderCommands, const RenderData& renderData) override;
 
 private:
@@ -21,11 +22,10 @@ private:
 
     rhi::ComPtr<rhi::IComputePipeline> histogramPipeline;
     rhi::ComPtr<rhi::IComputePipeline> resolvePipeline;
-    uint64_t                           previousSceneGeneration = 0;
     bool                               hasHistory = false;
 
     static bool drawSettings(
-        Gui::Widgets& widgets, ExposurePassSettings& settings, const ExposurePass& pass, const PassEditorContext& context
+        Gui::Widgets& widgets, ExposurePassSettings& settings, const ExposurePass& pass
     );
 
     static const RenderPassReflection::Field kPorts[3];

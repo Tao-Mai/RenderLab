@@ -94,12 +94,17 @@ std::string bytecodeKey(ISlangBlob& key)
 {
     static const auto kCompiler = std::format("{:016x}", hashIdentity(spGetBuildTagString()));
     constexpr std::string_view kHex = "0123456789abcdef";
-    std::string name = kCompiler;
-    for (const unsigned char byte : blobBytes(key))
+
+    const auto  bytes = blobBytes(key);
+    std::string name;
+    name.reserve(kCompiler.size() + bytes.size() * 2);
+    name.append(kCompiler);
+    for (const unsigned char byte : bytes)
     {
         name += kHex[byte >> 4];
         name += kHex[byte & 0xf];
     }
+
     return name;
 }
 
@@ -232,25 +237,6 @@ rhi::ComPtr<slang::ISession> createSourceSession(slang::IGlobalSession& globalSe
     return session;
 }
 
-fs::path prepareCompileFile(
-    const fs::path& sourceFile, std::string_view source, std::span<const std::string> includes, std::string_view cacheName
-)
-{
-    if (includes.empty())
-        return sourceFile;
-
-    const auto  compileFile = kShaderCacheDirectory / "modules" / (std::string{cacheName} + ".slang");
-    std::string input;
-    for (const auto& include : includes)
-        input.append("#include \"").append(include).append("\"\n");
-    input.append("#include \"").append(source).append("\"\n");
-
-    if (readFile(compileFile) != input)
-        CHECK(writeFile(compileFile, input), "failed to write Slang source '{}'", compileFile.string());
-
-    return compileFile;
-}
-
 rhi::ComPtr<rhi::IShaderProgram> linkAndCreateProgram(
     rhi::IDevice&              device,
     slang::ISession&           session,
@@ -311,7 +297,7 @@ rhi::ComPtr<rhi::IShaderProgram> linkAndCreateProgram(
 
 rhi::IPersistentCache* ShaderManager::persistentCache() { return &bytecodeCache(); }
 
-void ShaderManager::init(rhi::IDevice* targetDevice) { device = targetDevice; }
+void ShaderManager::init(rhi::IDevice& targetDevice) { device = &targetDevice; }
 
 void ShaderManager::shutdown() noexcept
 {
@@ -320,25 +306,20 @@ void ShaderManager::shutdown() noexcept
 }
 
 rhi::IShaderProgram* ShaderManager::getProgram(
-    std::string_view                  source,
-    std::vector<std::string>          entries,
-    const ShaderDefines&              defines,
-    std::span<const std::string_view> includes
+    std::string_view         source,
+    std::vector<std::string> entries,
+    const ShaderDefines&     defines
 )
 {
-    ProgramKey key{std::string{source}, std::move(entries), defines, {includes.begin(), includes.end()}};
-    const auto keyJson    = asset_json::write(key, "shader program key");
-    const auto cacheName  = std::format("{}-{:016x}", fs::path(key.source).stem().string(), hashIdentity(keyJson));
-    const auto cacheFile  = kShaderCacheDirectory / "modules" / (cacheName + ".bin");
-    const auto sourceFile = kShaderSourceDirectory / key.source;
-    const auto compileFile = prepareCompileFile(sourceFile, key.source, key.includes, cacheName);
+    ProgramKey      key{std::string{source}, std::move(entries), defines};
+    const auto      sourceFile   = kShaderSourceDirectory / key.source;
+    const auto      filename     = sourceFile.generic_string();
+    std::error_code error;
+    const bool      sourceExists = fs::is_regular_file(sourceFile, error);
 
     rhi::ComPtr<slang::ISession> deviceSession;
     rhiCheck(device->getSlangSession(deviceSession.writeRef()));
-    auto            session      = createSourceSession(*deviceSession->getGlobalSession(), defines);
-    const auto      filename     = compileFile.generic_string();
-    std::error_code error;
-    const bool      sourceExists = fs::is_regular_file(sourceFile, error);
+    auto session = createSourceSession(*deviceSession->getGlobalSession(), defines);
 
     if (const auto found = variants.find(key); sourceExists && found != variants.end())
     {
@@ -346,6 +327,10 @@ rhi::IShaderProgram* ShaderManager::getProgram(
         if (session->isBinaryModuleUpToDate(filename.c_str(), current.module))
             return current.shader;
     }
+
+    const auto keyJson   = asset_json::write(key, "shader program key");
+    const auto cacheName = std::format("{}-{:016x}", fs::path(key.source).stem().string(), hashIdentity(keyJson));
+    const auto cacheFile = kShaderCacheDirectory / "modules" / (cacheName + ".bin");
 
     rhi::ComPtr<ISlangBlob> moduleBlob;
     rhi::ComPtr<ISlangBlob> diagnostics;

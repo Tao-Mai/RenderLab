@@ -1,7 +1,7 @@
 #include "editor/EditorCamera.h"
 
-#include "core/Context.h"
 #include "core/Window.h"
+#include "scene/SceneManager.h"
 
 #include <algorithm>
 #include <GLFW/glfw3.h>
@@ -11,12 +11,11 @@
 
 void EditorCamera::setLooking(bool enabled)
 {
-    const auto& window = *context().window;
-    window.setCursorCaptured(enabled);
+    Window::get().setCursorCaptured(enabled);
 
     looking = enabled;
     if (looking)
-        std::tie(previousMouseX, previousMouseY) = window.cursorPosition();
+        std::tie(previousMouseX, previousMouseY) = Window::get().cursorPosition();
 }
 
 void EditorCamera::resetNavigation()
@@ -32,8 +31,7 @@ void EditorCamera::resetNavigation()
 
 void EditorCamera::tick(float deltaTime)
 {
-    const auto& window = *context().window;
-    auto* handle = window.nativeHandle();
+    auto* handle = Window::get().nativeHandle();
     const bool toggleFreeMovement = std::exchange(freeMovementToggleRequested, false);
     if (inputEnabled && toggleFreeMovement)
         freeMovement = !freeMovement;
@@ -47,32 +45,33 @@ void EditorCamera::tick(float deltaTime)
     if (!looking)
         return;
 
-    const auto [x, y] = window.cursorPosition();
-    data.yaw += static_cast<float>(x - previousMouseX) * data.mouseSensitivity;
-    data.pitch = std::clamp(data.pitch - static_cast<float>(y - previousMouseY) * data.mouseSensitivity, -89.0f, 89.0f);
+    auto& camera = SceneManager::get().scene().camera;
+    const auto [x, y] = Window::get().cursorPosition();
+    camera.yaw += static_cast<float>(x - previousMouseX) * camera.mouseSensitivity;
+    camera.pitch = std::clamp(camera.pitch - static_cast<float>(y - previousMouseY) * camera.mouseSensitivity, -89.0f, 89.0f);
     previousMouseX = x;
     previousMouseY = y;
-    data.fieldOfView =
-        std::clamp(data.fieldOfView - scroll * 2.0f, 20.0f, 90.0f);
+    camera.fieldOfView =
+        std::clamp(camera.fieldOfView - scroll * 2.0f, 20.0f, 90.0f);
 
     const auto pressed = [handle](int key) { return glfwGetKey(handle, key) == GLFW_PRESS; };
     glm::vec3 direction{0.0f};
     if (pressed(GLFW_KEY_W))
-        direction += data.forward();
+        direction += camera.forward();
     if (pressed(GLFW_KEY_S))
-        direction -= data.forward();
+        direction -= camera.forward();
     if (pressed(GLFW_KEY_D))
-        direction += data.right();
+        direction += camera.right();
     if (pressed(GLFW_KEY_A))
-        direction -= data.right();
+        direction -= camera.right();
     if (pressed(GLFW_KEY_E))
-        direction += data.up();
+        direction += camera.up();
     if (pressed(GLFW_KEY_Q))
-        direction -= data.up();
+        direction -= camera.up();
     if (glm::dot(direction, direction) == 0.0f)
         return;
 
     const bool sprint = pressed(GLFW_KEY_LEFT_SHIFT) || pressed(GLFW_KEY_RIGHT_SHIFT);
-    const float speed = data.speed * (sprint ? data.sprintMultiplier : 1.0f);
-    data.position += glm::normalize(direction) * speed * std::clamp(deltaTime, 0.0f, 0.1f);
+    const float speed = camera.speed * (sprint ? camera.sprintMultiplier : 1.0f);
+    camera.position += glm::normalize(direction) * speed * std::clamp(deltaTime, 0.0f, 0.1f);
 }

@@ -67,13 +67,11 @@ public:
         rhi::ShaderCursor target;
     };
 
-    explicit ShaderBinder(rhi::IShaderObject* object) : rootObject(object), rootCursor(object) {}
-    explicit ShaderBinder(rhi::ShaderCursor cursor) : rootObject(cursor.m_baseObject), rootCursor(cursor) {}
+    explicit ShaderBinder(rhi::IShaderObject* object) : rootCursor(object) {}
 
     [[nodiscard]] Field operator[](std::string_view name) const { return Field(rootCursor)[name]; }
 
-    [[nodiscard]] rhi::IShaderObject& object() const { return *rootObject; }
-    [[nodiscard]] rhi::ShaderCursor   cursor() const { return rootCursor; }
+    [[nodiscard]] rhi::IShaderObject& object() const { return *rootCursor.m_baseObject; }
 
     template <class Data>
     void bindTextures(const Data& data, std::initializer_list<const char*> names) const
@@ -90,6 +88,5 @@ public:
     }
 
 private:
-    rhi::IShaderObject* rootObject;
-    rhi::ShaderCursor   rootCursor;
+    rhi::ShaderCursor rootCursor;
 };

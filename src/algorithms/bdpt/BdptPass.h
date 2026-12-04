@@ -18,7 +18,7 @@ public:
 
 private:
     static bool drawSettings(
-        Gui::Widgets& widgets, BdptSettings& editedSettings, const BdptPass& pass, const PassEditorContext& context
+        Gui::Widgets& widgets, BdptSettings& editedSettings, const BdptPass& pass
     );
 
     BdptSettings   settings;

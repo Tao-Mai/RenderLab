@@ -6,6 +6,7 @@
 #include <memory>
 #include <string>
 #include <string_view>
+#include <unordered_map>
 #include <unordered_set>
 #include <vector>
 
@@ -41,4 +42,5 @@ private:
     const RenderGraph&                      graph;
     const ResourceCache::DefaultProperties& defaults;
     std::vector<PassData>                   passes;
+    std::unordered_map<uint32_t, size_t>    passIndices;
 };

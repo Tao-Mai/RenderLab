@@ -82,8 +82,7 @@ private:
     static bool drawSettings(
         Gui::Widgets& widgets,
         FalcorPostProcessConfig& settings,
-        const FalcorPostProcess& pass,
-        const PassEditorContext& context
+        const FalcorPostProcess& pass
     );
 
     static const RenderPassReflection::Field kPorts[2];

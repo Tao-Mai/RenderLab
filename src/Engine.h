@@ -1,32 +1,22 @@
 #pragma once
 
-#include "core/Context.h"
-#include "core/Window.h"
 #include "core/utils/NonCopyable.h"
 
-#include <filesystem>
-#include <memory>
-
-class Engine : private NonCopyable
+class Engine final : private NonCopyable
 {
 public:
-    Engine();
-    ~Engine();
+    [[nodiscard]] static Engine& get()
+    {
+        static Engine instance;
 
-    static void loadConfig();
-    [[nodiscard]] static std::filesystem::path assetRoot();
+        return instance;
+    }
 
-    void init(const std::filesystem::path& sceneSource = {});
+    void init();
     void run();
-    void shutdown() noexcept;
+    void shutdown();
 
 private:
-    Window                            window;
-    std::unique_ptr<AssetManager>     assetManager;
-    std::unique_ptr<SceneManager>     sceneManager;
-    std::unique_ptr<Renderer>         renderer;
-    std::unique_ptr<Editor>           editor;
-
-    void initWindow();
-    void mainLoop();
+    Engine() = default;
+    ~Engine() = default;
 };

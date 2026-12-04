@@ -1,5 +1,6 @@
 #pragma once
 
+#include <glm/vec2.hpp>
 #include <slang-rhi.h>
 #include "core/Logger.h"
 
@@ -9,6 +10,15 @@
 #include <source_location>
 #include <span>
 #include <utility>
+
+struct DispatchExtent
+{
+    rhi::Extent3D value{1, 1, 1};
+
+    constexpr DispatchExtent(rhi::Extent3D extent) : value(extent) {}
+    constexpr DispatchExtent(glm::uvec2 dims) : value{dims.x, dims.y, 1} {}
+    constexpr DispatchExtent(uint32_t width, uint32_t height, uint32_t depth = 1) : value{width, height, depth} {}
+};
 
 inline void rhiCheck(SlangResult result, const std::source_location& location = std::source_location::current())
 {
@@ -21,6 +31,20 @@ inline void rhiCheck(SlangResult result, const std::source_location& location = 
             static_cast<uint32_t>(result),
             location.function_name()
         );
+}
+
+[[nodiscard]] inline rhi::ComPtr<rhi::IBuffer> createBuffer(
+    rhi::IDevice& device, uint64_t size, rhi::BufferUsage usage, const void* initialData = nullptr
+)
+{
+    rhi::BufferDesc desc;
+    desc.size  = size;
+    desc.usage = usage;
+
+    rhi::ComPtr<rhi::IBuffer> buffer;
+    rhiCheck(device.createBuffer(desc, initialData, buffer.writeRef()));
+
+    return buffer;
 }
 
 inline bool ensureBufferCapacity(rhi::IDevice& device, rhi::ComPtr<rhi::IBuffer>& buffer, uint64_t minimumSize)
@@ -50,10 +74,7 @@ inline bool uploadBuffer(
         recreated = ensureBufferCapacity(device, buffer, bytes.size());
     else
     {
-        rhi::BufferDesc desc;
-        desc.size  = bytes.size();
-        desc.usage = usage;
-        rhiCheck(device.createBuffer(desc, nullptr, buffer.writeRef()));
+        buffer    = createBuffer(device, bytes.size(), usage);
         recreated = true;
     }
 

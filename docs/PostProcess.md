@@ -3,7 +3,7 @@
 在 `Post process` 下拉框选择 `RenderLab` 或 `Falcor`。各渲染图的用户配置保存在
 `renderer.graphs` 下各算法的配置包含 `parameters`（流程选择）和 `passes`（按需保存的 Pass 参数覆盖）。
 两套后处理流程都由当前 graph 的 `Enable HDR` 控制。 [应用配置](../config/config.json)
-Graph 流程默认值由 [Config.h](../src/core/Config.h) 的 `RenderGraphSettings` 定义；各 Pass 的默认值只在自己的 Settings 类型中定义。
+每个算法图绑定自己的设置类型，并由当前图绘制控件。共享输出链在 `DisplayOutputSettings` 中定义 HDR、后处理和 Bloom 的默认值。关闭 HDR 时隐藏后处理选项，Bloom 开关只在 RenderLab 流程下显示。 [输出设置](../src/algorithms/shared/AlgorithmGraph.cpp)
 `passes` 是按设置绑定名称索引的覆盖表。没有覆盖项时使用该 Pass 的默认值；存在覆盖项时，其字段必须完整，错误字段不会被忽略。
 编辑器只保存实际编辑的 Pass，恢复 Pass 默认值会移除相应覆盖项，不会为未使用的算法生成配置。
 各 graph 的覆盖表独立保存；切换后处理时保留已编辑的设置，便于切回后恢复。Graph 重置恢复流程默认值并清空当前 graph 的覆盖表，不影响其他 graph。

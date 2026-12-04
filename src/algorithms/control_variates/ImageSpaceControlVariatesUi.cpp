@@ -10,11 +10,11 @@ constexpr uint32_t kHalfCount = 2;
 bool ImageSpaceControlVariatesPass::drawSettings(
     Gui::Widgets&                        widgets,
     ImageSpaceControlVariatesSettings&   edited,
-    const ImageSpaceControlVariatesPass& pass,
-    const PassEditorContext&
+    const ImageSpaceControlVariatesPass& pass
 )
 {
-    bool changed = widgets.dropdown("Application", edited.mode, {"Gradient domain", "Re-rendering"});
+    bool changed = widgets.checkbox("Accumulate samples", edited.accumulate);
+    changed |= widgets.dropdown("Application", edited.mode, {"Gradient domain", "Re-rendering"});
     if (edited.mode == ControlVariatesMode::GradientDomain)
         changed |= widgets.dropdown(
             "Reconstruction",

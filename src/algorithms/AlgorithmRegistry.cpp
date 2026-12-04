@@ -1,59 +1,40 @@
 #include "algorithms/AlgorithmRegistry.h"
 
-#include "algorithms/bdpt/BdptPass.h"
-#include "algorithms/control_variates/ImageSpaceControlVariatesPass.h"
+#include "algorithms/bdpt/BdptGraph.h"
+#include "algorithms/control_variates/ImageSpaceControlVariatesGraph.h"
 #include "algorithms/gdmlt/GdMltGraph.h"
-#include "algorithms/minimal/MinimalPathTracerPass.h"
-#include "algorithms/path_reuse/PathReusePass.h"
-#include "algorithms/photon/PhotonMappingPass.h"
+#include "algorithms/gdpt/GdptGraph.h"
+#include "algorithms/minimal/MinimalPathTracerGraph.h"
+#include "algorithms/path_reuse/PathReuseGraph.h"
+#include "algorithms/photon/PhotonMappingGraph.h"
 #include "algorithms/pssmlt/PssMltGraph.h"
-#include "algorithms/restir/RestirPathTracerPass.h"
-#include "algorithms/shared/AlgorithmGraph.h"
+#include "algorithms/restir/PT/RestirPtGraph.h"
+#include "algorithms/restir/RestirPathTracerGraph.h"
 
-#include <utility>
+#include <algorithm>
 
-std::shared_ptr<RenderGraph> buildAlgorithmGraph(
-    RenderGraphType type, rhi::ComPtr<rhi::IDevice> device, const RenderGraphSettings& settings
-)
+namespace
 {
-    switch (type)
-    {
-    case RenderGraphType::Minimal:
-        return buildSinglePassAlgorithmGraph<MinimalPathTracerPass>(
-            std::move(device), settings, {.passName = "pathTracer", .usesVBuffer = true}
-        );
+constexpr AlgorithmGraph kGraphs[]{
+    {"Minimal", "Minimal", buildMinimalPathTracerGraph},
+    {"Restir", "ReSTIR DI", buildRestirPathTracerGraph},
+    {"Bdpt", "BDPT", buildBdptGraph},
+    {"PhotonMapping", "Photon Mapping", buildPhotonMappingGraph},
+    {"PathReuse", "Path Reuse", buildPathReuseGraph},
+    {"GdMlt", "Gradient-Domain MLT", buildGdMltGraph},
+    {"ImageSpaceControlVariates", "Image-Space Control Variates", buildImageSpaceControlVariatesGraph},
+    {"PSSMLT", "PSSMLT", buildPssMltGraph},
+    {"RestirPT", "ReSTIR PT", buildRestirPtGraph},
+    {"Gdpt", "Gradient-Domain Path Tracing", buildGdptGraph},
+};
+}  // namespace
 
-    case RenderGraphType::Restir:
-        return buildSinglePassAlgorithmGraph<RestirPathTracerPass>(
-            std::move(device), settings, {.passName = "pathTracer", .usesVBuffer = true}
-        );
+std::span<const AlgorithmGraph> algorithmGraphs() { return kGraphs; }
 
-    case RenderGraphType::Bdpt:
-        return buildSinglePassAlgorithmGraph<BdptPass>(
-            std::move(device), settings, {.passName = "bdpt"}
-        );
+const AlgorithmGraph* findAlgorithmGraph(std::string_view id)
+{
+    const auto graphs = algorithmGraphs();
+    const auto found  = std::ranges::find(graphs, id, &AlgorithmGraph::id);
 
-    case RenderGraphType::PhotonMapping:
-        return buildSinglePassAlgorithmGraph<PhotonMappingPass>(
-            std::move(device), settings, {.passName = "photonMapping"}
-        );
-
-    case RenderGraphType::PathReuse:
-        return buildSinglePassAlgorithmGraph<PathReusePass>(
-            std::move(device), settings, {.passName = "pathReuse", .usesVBuffer = true}
-        );
-
-    case RenderGraphType::GdMlt:
-        return buildGdMltGraph(std::move(device), settings);
-
-    case RenderGraphType::ImageSpaceControlVariates:
-        return buildSinglePassAlgorithmGraph<ImageSpaceControlVariatesPass>(
-            std::move(device), settings, {.passName = "controlVariates", .internalAccumulate = true}
-        );
-
-    case RenderGraphType::PSSMLT:
-        return buildPssMltGraph(std::move(device), settings);
-    }
-
-    std::unreachable();
+    return found == graphs.end() ? nullptr : &*found;
 }

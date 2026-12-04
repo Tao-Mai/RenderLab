@@ -11,8 +11,6 @@
 #include <map>
 #include <unordered_map>
 
-class AssetManager;
-
 struct GpuEnvironmentMap
 {
     rhi::ComPtr<rhi::ITextureView> radiance;
@@ -26,7 +24,7 @@ class RenderResourceManager
 public:
     ~RenderResourceManager();
 
-    void init(rhi::IDevice& device, const AssetManager& assets);
+    void init(rhi::IDevice& device);
     void clear();
     void shutdown() noexcept;
 
@@ -38,8 +36,7 @@ public:
     );
 
 private:
-    const AssetManager* assets = nullptr;
-    rhi::IDevice*       device = nullptr;
+    rhi::IDevice* device = nullptr;
 
     // In-flight ray dispatches use device addresses from the mesh version they recorded.
     std::unordered_map<MeshAsset::ID, std::map<uint64_t, GpuMesh>>   meshes;

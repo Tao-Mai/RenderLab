@@ -55,7 +55,7 @@ PhotonMappingPass::PhotonMappingPass(rhi::ComPtr<rhi::IDevice> device) :
 }
 
 bool PhotonMappingPass::drawSettings(
-    Gui::Widgets& widgets, PhotonMappingSettings& editedSettings, const PhotonMappingPass&, const PassEditorContext&
+    Gui::Widgets& widgets, PhotonMappingSettings& editedSettings, const PhotonMappingPass&
 )
 {
     bool changed =

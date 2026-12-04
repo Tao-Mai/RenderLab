@@ -26,7 +26,7 @@ void validateMutateLayout(rhi::IShaderProgram& program)
 ShaderDefines baseDefines() { return {{"SAMPLE_GENERATOR_TYPE", "1"}}; }
 }  // namespace
 
-GdMltPass::GdMltPass(rhi::ComPtr<rhi::IDevice> targetDevice, bool accumulate) :
+GdMltPass::GdMltPass(rhi::ComPtr<rhi::IDevice> targetDevice) :
     RenderPass(
         std::move(targetDevice),
         {
@@ -35,8 +35,7 @@ GdMltPass::GdMltPass(rhi::ComPtr<rhi::IDevice> targetDevice, bool accumulate) :
                 pass_settings::bind<&GdMltPass::settings, &GdMltPass::drawSettings, &GdMltPass::onSettingsChanged>(
                     "gdMlt"
                 ),
-        },
-        1
+        }
     ),
     bootstrapProgram(*device, {.source = "algorithms/gdmlt/shaders/bootstrap.slang"}, baseDefines()),
     scanProgram(*device, {.source = "algorithms/gdmlt/shaders/scan.slang"}),
@@ -48,19 +47,16 @@ GdMltPass::GdMltPass(rhi::ComPtr<rhi::IDevice> targetDevice, bool accumulate) :
     ),
     directProgram(*device, {.source = "algorithms/gdmlt/shaders/direct.slang"}, baseDefines()),
     resolveProgram(*device, {.source = "algorithms/gdmlt/shaders/resolve.slang"}),
-    normalizeProgram(*device, {.source = "algorithms/gdmlt/shaders/normalize.slang"}),
-    accumulate(accumulate)
+    normalizeProgram(*device, {.source = "algorithms/gdmlt/shaders/normalize.slang"})
 {
 }
 
 void GdMltPass::onSettingsChanged(const GdMltSettings& previous)
 {
     // Reconstruction can be compared on the same accumulated observations.
-    auto samplingPrevious             = previous;
-    samplingPrevious.reconstruction   = settings.reconstruction;
-    samplingPrevious.solverIterations = settings.solverIterations;
-    samplingPrevious.irlsIterations   = settings.irlsIterations;
-    samplingPrevious.irlsEpsilon      = settings.irlsEpsilon;
+    auto samplingPrevious                  = previous;
+    samplingPrevious.solverSettings        = settings.solverSettings;
+    samplingPrevious.solverSettings->alpha = previous.solverSettings->alpha;
     if (samplingPrevious == settings)
         return;
 
@@ -126,7 +122,7 @@ void GdMltPass::bindSampling(ShaderBinder& var, const RenderData& data) const
     uniforms["largeStepProbability"] = settings.largeStepProbability;
     uniforms["minStep"]              = settings.minStep;
     uniforms["maxStep"]              = settings.maxStep;
-    uniforms["alpha"]                = settings.alpha;
+    uniforms["alpha"]                = settings.solverSettings->alpha;
 }
 
 void GdMltPass::bootstrap(RenderContext* context, const RenderData& data, rhi::IAccelerationStructure* tlas)
@@ -189,7 +185,7 @@ void GdMltPass::execute(RenderContext* context, const RenderData& data)
     auto* tlas     = scene->prepareRayTracing(commands);
     if (frameIndex == 0)
         bootstrap(context, data, tlas);
-    if (frameIndex == 0 || !accumulate)
+    if (frameIndex == 0 || !settings.accumulate)
         commands.clearBuffer(data.getBuffer("splats"));
     commands.clearBuffer(data.getBuffer("normalizationBatch"));
 
@@ -203,7 +199,7 @@ void GdMltPass::execute(RenderContext* context, const RenderData& data)
         {
             bindSampling(var, data);
             var["direct"]                       = data.getTexture("direct");
-            var["directParams"]["sampleWeight"] = accumulate ? 1.0f / float(frameIndex + 1) : 1.0f;
+            var["directParams"]["sampleWeight"] = settings.accumulate ? 1.0f / float(frameIndex + 1) : 1.0f;
         }
     );
 
@@ -226,7 +222,7 @@ void GdMltPass::execute(RenderContext* context, const RenderData& data)
         [&](ShaderBinder& var) { var.bindBuffers(data, {"normalization", "normalizationBatch"}); }
     );
 
-    const float mutationCount = float(settings.chainCount) * settings.mutationsPerFrame * (accumulate ? frameIndex : 1);
+    const float mutationCount = float(settings.chainCount) * settings.mutationsPerFrame * (settings.accumulate ? frameIndex : 1);
     resolveProgram.dispatch(
         *context,
         dims,

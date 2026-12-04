@@ -20,8 +20,7 @@ private:
     static bool drawSettings(
         Gui::Widgets&            widgets,
         PathReuseSettings&       editedSettings,
-        const PathReusePass&     pass,
-        const PassEditorContext& context
+        const PathReusePass&     pass
     );
     void onSettingsChanged(const PathReuseSettings& previous);
 

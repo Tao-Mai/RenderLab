@@ -5,12 +5,22 @@
 #include "render/RenderContext.h"
 #include "render/graph/RenderGraph.h"
 
-#include <algorithm>
 #include <unordered_set>
 
 namespace
 {
 using Visibility = RenderPassReflection::Visibility;
+
+std::string resourceKey(std::string_view passName, std::string_view fieldName)
+{
+    std::string key;
+    key.reserve(passName.size() + 1 + fieldName.size());
+    key.append(passName);
+    key.push_back('.');
+    key.append(fieldName);
+
+    return key;
+}
 }  // namespace
 
 std::unique_ptr<RenderGraphExe> RenderGraphCompiler::compile(
@@ -29,12 +39,11 @@ std::unique_ptr<RenderGraphExe> RenderGraphCompiler::compile(
         ResourceCache::Ports ports;
         ports.reserve(data.reflection.fields().size());
         for (const auto& field : data.reflection.fields())
-            if (const auto slot = executable->resources.findSlot(data.name + '.' + field.name))
+            if (const auto slot = executable->resources.findSlot(resourceKey(data.name, field.name)))
                 ports.emplace_back(field.name, *slot);
 
         data.pass->compile(context, {data.name, executable->resources, ports});
         executable->passes.push_back({data.pass, std::move(ports)});
-        executable->maxFramesInFlight = std::min(executable->maxFramesInFlight, data.pass->getMaxFramesInFlight());
     }
 
     executable->resources.allocateResources(*graph.device);
@@ -74,6 +83,7 @@ void RenderGraphCompiler::preparePasses()
     }
 
     passes.reserve(participating.size());
+    passIndices.reserve(participating.size());
     for (const auto index : DirectedGraphTopologicalSort::sort(*graph.graph))
     {
         if (!participating.contains(index))
@@ -96,6 +106,7 @@ void RenderGraphCompiler::preparePasses()
             if (output.nodeId == index)
                 usedOutputs.insert(output.field);
 
+        passIndices.emplace(index, passes.size());
         passes.push_back({index, data.name, data.pass, std::move(reflection), std::move(usedOutputs)});
     }
 }
@@ -113,9 +124,9 @@ void RenderGraphCompiler::resolveResources(ResourceCache& resources)
             if (field.matchInput.empty())
                 continue;
 
-            if (const auto target = resources.findSlot(data.name + '.' + field.name))
+            if (const auto target = resources.findSlot(resourceKey(data.name, field.name)))
             {
-                const auto source = *resources.findSlot(data.name + '.' + field.matchInput);
+                const auto source = *resources.findSlot(resourceKey(data.name, field.matchInput));
                 resources.matchTexture(*target, source, field.textureMatch, defaults);
             }
         }
@@ -133,13 +144,16 @@ void RenderGraphCompiler::validateGraph(const ResourceCache& resources) const
         for (const auto& field : data.reflection.fields())
             if (is_set(field.visibility, Visibility::Input) && !field.optional)
                 CHECK(
-                    resources.findSlot(data.name + '.' + field.name), "missing graph input '{}.{}'", data.name, field.name
+                    resources.findSlot(resourceKey(data.name, field.name)),
+                    "missing graph input '{}.{}'",
+                    data.name,
+                    field.name
                 );
     }
 
     for (const auto& output : graph.outputs)
     {
-        const auto& data  = *std::ranges::find(passes, output.nodeId, &PassData::index);
+        const auto& data  = passes[passIndices.at(output.nodeId)];
         const auto* field = data.reflection.getField(output.field);
         CHECK(field && is_set(field->visibility, Visibility::Output), "unknown output '{}.{}'", data.name, output.field);
     }
@@ -160,10 +174,10 @@ void RenderGraphCompiler::registerResources(ResourceCache& resources) const
 
             const auto* input      = data.reflection.getField(connection.dstField);
             const auto  producerId = graph.graph->getEdge(edgeId)->getSourceNode();
-            const auto& producer   = *std::ranges::find(passes, producerId, &PassData::index);
+            const auto& producer   = passes[passIndices.at(producerId)];
             const auto* output     = producer.reflection.getField(connection.srcField);
-            const auto  source     = producer.name + '.' + connection.srcField;
-            const auto  target     = data.name + '.' + connection.dstField;
+            const auto  source     = resourceKey(producer.name, connection.srcField);
+            const auto  target     = resourceKey(data.name, connection.dstField);
             CHECK(output && is_set(output->visibility, Visibility::Output), "unknown output '{}'", source);
             CHECK(input && is_set(input->visibility, Visibility::Input), "unknown input '{}'", target);
 
@@ -178,7 +192,7 @@ void RenderGraphCompiler::registerResources(ResourceCache& resources) const
                 continue;
 
             if (!field.optional || data.usedOutputs.contains(field.name))
-                resources.addResource(data.name + '.' + field.name, field.resource);
+                resources.addResource(resourceKey(data.name, field.name), field.resource);
         }
     }
 }

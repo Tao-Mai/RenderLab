@@ -1,18 +1,20 @@
 {
     "assets": "../assets",
-    "initialScene": {
-        "value": "rtpm_living_room"
-    },
-    "editor": {
-        "width": 1592,
-        "height": 1085,
-        "title": "RenderLab",
-        "showSceneObjects": false,
-        "sceneLayerSelections": {
+    "scene": {
+        "initialScene": {
+            "value": "cornell_box"
+        },
+        "layerSelections": {
             "sponza": {
                 "value": "sponza_500"
             }
-        },
+        }
+    },
+    "editor": {
+        "width": 1585,
+        "height": 1085,
+        "title": "RenderLab",
+        "showSceneObjects": false,
         "uiExpanded": {
             "accumulate": true,
             "bdpt": true,
@@ -24,143 +26,27 @@
             "falcor/FalcorSimplePostFX/Offset/Power/Scale (color)": false,
             "falcor/FalcorSimplePostFX/Offset/Power/Scale (luma)": false,
             "falcor/FalcorSimplePostFX/Saturation": false,
+            "gdpt": false,
             "pathReuse": true,
             "pathTracer": true,
             "photonMapping": false,
             "pssMlt": false,
+            "reconstruct": false,
+            "restirPT": true,
             "toneMapping": false
         }
     },
     "renderer": {
-        "graph": "PSSMLT",
+        "graph": "Minimal",
         "graphs": {
-            "minimal": {
+            "Bdpt": {
                 "parameters": {
                     "accumulate": true,
-                    "hdr": true,
-                    "postProcess": "Falcor",
-                    "bloom": true
-                },
-                "passes": {
-                    "pathTracer": {
-                        "maxBounces": 8
-                    },
-                    "falcor": {
-                        "toneMapper": {
-                            "exposureCompensation": 0.0,
-                            "autoExposure": false,
-                            "filmSpeed": 100.0,
-                            "fNumber": 1.0,
-                            "shutter": 1.0,
-                            "exposureMode": "AperturePriority",
-                            "whiteBalance": false,
-                            "whitePoint": 6500.0,
-                            "mode": "Aces",
-                            "clampOutput": true,
-                            "whiteMaxLuminance": 1.0,
-                            "whiteScale": 11.199999809265137
-                        },
-                        "simplePostFx": {
-                            "enabled": true,
-                            "wipe": 0.0,
-                            "bloomAmount": 0.0,
-                            "starAmount": 0.0,
-                            "starAngle": 0.10000000149011612,
-                            "vignetteAmount": 0.0,
-                            "chromaticAberrationAmount": 0.0,
-                            "barrelDistortAmount": 0.0,
-                            "saturationCurve": [
-                                1.0,
-                                1.0,
-                                1.0
-                            ],
-                            "colorOffset": [
-                                0.5,
-                                0.5,
-                                0.5
-                            ],
-                            "colorScale": [
-                                0.5,
-                                0.5,
-                                0.5
-                            ],
-                            "colorPower": [
-                                0.5,
-                                0.5,
-                                0.5
-                            ],
-                            "colorOffsetScalar": 0.0,
-                            "colorScaleScalar": 0.0,
-                            "colorPowerScalar": 0.0
-                        }
+                    "display": {
+                        "hdr": true,
+                        "postProcess": "Falcor",
+                        "bloom": true
                     }
-                }
-            },
-            "restir": {
-                "parameters": {
-                    "accumulate": true,
-                    "hdr": true,
-                    "postProcess": "Falcor",
-                    "bloom": true
-                },
-                "passes": {
-                    "falcor": {
-                        "toneMapper": {
-                            "exposureCompensation": 0.0,
-                            "autoExposure": false,
-                            "filmSpeed": 100.0,
-                            "fNumber": 1.0,
-                            "shutter": 1.0,
-                            "exposureMode": "AperturePriority",
-                            "whiteBalance": false,
-                            "whitePoint": 6500.0,
-                            "mode": "Aces",
-                            "clampOutput": true,
-                            "whiteMaxLuminance": 1.0,
-                            "whiteScale": 11.199999809265137
-                        },
-                        "simplePostFx": {
-                            "enabled": true,
-                            "wipe": 0.0,
-                            "bloomAmount": 0.0,
-                            "starAmount": 0.0,
-                            "starAngle": 0.10000000149011612,
-                            "vignetteAmount": 0.0,
-                            "chromaticAberrationAmount": 0.0,
-                            "barrelDistortAmount": 0.0,
-                            "saturationCurve": [
-                                1.0,
-                                1.0,
-                                1.0
-                            ],
-                            "colorOffset": [
-                                0.5,
-                                0.5,
-                                0.5
-                            ],
-                            "colorScale": [
-                                0.5,
-                                0.5,
-                                0.5
-                            ],
-                            "colorPower": [
-                                0.5,
-                                0.5,
-                                0.5
-                            ],
-                            "colorOffsetScalar": 0.0,
-                            "colorScaleScalar": 0.0,
-                            "colorPowerScalar": 0.0
-                        }
-                    }
-                }
-            },
-            "bdpt": {
-                "parameters": {
-                    "accumulate": true,
-                    "hdr": true,
-                    "postProcess": "Falcor",
-                    "bloom": true
                 },
                 "passes": {
                     "bdpt": {
@@ -218,19 +104,13 @@
                     }
                 }
             },
-            "photonMapping": {
+            "GdMlt": {
                 "parameters": {
-                    "accumulate": true,
                     "hdr": true,
                     "postProcess": "Falcor",
                     "bloom": true
                 },
                 "passes": {
-                    "photonMapping": {
-                        "maxPathLength": 8,
-                        "photonsPerFrame": 65536,
-                        "gatherRadius": 0.009999999776482582
-                    },
                     "falcor": {
                         "toneMapper": {
                             "exposureCompensation": 0.0,
@@ -279,84 +159,9 @@
                             "colorScaleScalar": 0.0,
                             "colorPowerScalar": 0.0
                         }
-                    }
-                }
-            },
-            "pathReuse": {
-                "parameters": {
-                    "accumulate": true,
-                    "hdr": true,
-                    "postProcess": "Falcor",
-                    "bloom": true
-                },
-                "passes": {
-                    "pathReuse": {
-                        "maxBounces": 6,
-                        "lightSamples": 1,
-                        "grouping": "NRooks",
-                        "reusePaths": true,
-                        "shiftGroups": true
                     },
-                    "falcor": {
-                        "toneMapper": {
-                            "exposureCompensation": 0.0,
-                            "autoExposure": false,
-                            "filmSpeed": 100.0,
-                            "fNumber": 1.0,
-                            "shutter": 1.0,
-                            "exposureMode": "AperturePriority",
-                            "whiteBalance": false,
-                            "whitePoint": 6500.0,
-                            "mode": "Aces",
-                            "clampOutput": true,
-                            "whiteMaxLuminance": 1.0,
-                            "whiteScale": 11.199999809265137
-                        },
-                        "simplePostFx": {
-                            "enabled": true,
-                            "wipe": 0.0,
-                            "bloomAmount": 0.0,
-                            "starAmount": 0.0,
-                            "starAngle": 0.10000000149011612,
-                            "vignetteAmount": 0.0,
-                            "chromaticAberrationAmount": 0.0,
-                            "barrelDistortAmount": 0.0,
-                            "saturationCurve": [
-                                1.0,
-                                1.0,
-                                1.0
-                            ],
-                            "colorOffset": [
-                                0.5,
-                                0.5,
-                                0.5
-                            ],
-                            "colorScale": [
-                                0.5,
-                                0.5,
-                                0.5
-                            ],
-                            "colorPower": [
-                                0.5,
-                                0.5,
-                                0.5
-                            ],
-                            "colorOffsetScalar": 0.0,
-                            "colorScaleScalar": 0.0,
-                            "colorPowerScalar": 0.0
-                        }
-                    }
-                }
-            },
-            "gdMlt": {
-                "parameters": {
-                    "accumulate": true,
-                    "hdr": true,
-                    "postProcess": "Falcor",
-                    "bloom": true
-                },
-                "passes": {
                     "gdMlt": {
+                        "accumulate": true,
                         "maxPathLength": 8,
                         "chainCount": 4096,
                         "bootstrapSamples": 65536,
@@ -371,67 +176,36 @@
                         "solverIterations": 128,
                         "irlsIterations": 4,
                         "irlsEpsilon": 0.0010000000474974513
-                    },
-                    "falcor": {
-                        "toneMapper": {
-                            "exposureCompensation": 0.0,
-                            "autoExposure": false,
-                            "filmSpeed": 100.0,
-                            "fNumber": 1.0,
-                            "shutter": 1.0,
-                            "exposureMode": "AperturePriority",
-                            "whiteBalance": false,
-                            "whitePoint": 6500.0,
-                            "mode": "Aces",
-                            "clampOutput": true,
-                            "whiteMaxLuminance": 1.0,
-                            "whiteScale": 11.199999809265137
-                        },
-                        "simplePostFx": {
-                            "enabled": true,
-                            "wipe": 0.0,
-                            "bloomAmount": 0.0,
-                            "starAmount": 0.0,
-                            "starAngle": 0.10000000149011612,
-                            "vignetteAmount": 0.0,
-                            "chromaticAberrationAmount": 0.0,
-                            "barrelDistortAmount": 0.0,
-                            "saturationCurve": [
-                                1.0,
-                                1.0,
-                                1.0
-                            ],
-                            "colorOffset": [
-                                0.5,
-                                0.5,
-                                0.5
-                            ],
-                            "colorScale": [
-                                0.5,
-                                0.5,
-                                0.5
-                            ],
-                            "colorPower": [
-                                0.5,
-                                0.5,
-                                0.5
-                            ],
-                            "colorOffsetScalar": 0.0,
-                            "colorScaleScalar": 0.0,
-                            "colorPowerScalar": 0.0
-                        }
                     }
                 }
             },
-            "imageSpaceControlVariates": {
+            "Gdpt": {
+                "parameters": {},
+                "passes": {
+                    "gdpt": {
+                        "accumulate": true,
+                        "maxBounces": 6,
+                        "samplesPerFrame": 1,
+                        "roughnessThreshold": 0.2
+                    },
+                    "gradientReconstruction": {
+                        "alpha": 0.2,
+                        "reconstruction": "L1",
+                        "solverIterations": 32,
+                        "irlsIterations": 3,
+                        "irlsEpsilon": 0.001
+                    }
+                }
+            },
+            "ImageSpaceControlVariates": {
                 "parameters": {
-                    "accumulate": true,
                     "hdr": true,
                     "postProcess": "Falcor",
                     "bloom": true
                 },
                 "passes": {
                     "controlVariates": {
+                        "accumulate": true,
                         "mode": "GradientDomain",
                         "reconstruction": "Weighted",
                         "maxBounces": 6,
@@ -494,25 +268,78 @@
                     }
                 }
             },
-            "pssMlt": {
+            "Minimal": {
                 "parameters": {
                     "accumulate": true,
-                    "hdr": true,
-                    "postProcess": "RenderLab",
-                    "bloom": true
+                    "display": {
+                        "hdr": true,
+                        "postProcess": "Falcor",
+                        "bloom": true
+                    }
                 },
                 "passes": {
-                    "pssMlt": {
-                        "maxBounces": 8,
-                        "chainCount": 4096,
-                        "bootstrapSamples": 65536,
-                        "mutationsPerFrame": 16,
-                        "seed": 1,
-                        "useRussianRoulette": true,
-                        "largeStepProbability": 0.30000001192092896,
-                        "minStep": 0.0009765625,
-                        "maxStep": 0.015625,
-                        "combineLargeSteps": true
+                    "falcor": {
+                        "toneMapper": {
+                            "exposureCompensation": 0.0,
+                            "autoExposure": false,
+                            "filmSpeed": 100.0,
+                            "fNumber": 1.0,
+                            "shutter": 1.0,
+                            "exposureMode": "AperturePriority",
+                            "whiteBalance": false,
+                            "whitePoint": 6500.0,
+                            "mode": "Aces",
+                            "clampOutput": true,
+                            "whiteMaxLuminance": 1.0,
+                            "whiteScale": 11.199999809265137
+                        },
+                        "simplePostFx": {
+                            "enabled": true,
+                            "wipe": 0.0,
+                            "bloomAmount": 0.0,
+                            "starAmount": 0.0,
+                            "starAngle": 0.10000000149011612,
+                            "vignetteAmount": 0.0,
+                            "chromaticAberrationAmount": 0.0,
+                            "barrelDistortAmount": 0.0,
+                            "saturationCurve": [
+                                1.0,
+                                1.0,
+                                1.0
+                            ],
+                            "colorOffset": [
+                                0.5,
+                                0.5,
+                                0.5
+                            ],
+                            "colorScale": [
+                                0.5,
+                                0.5,
+                                0.5
+                            ],
+                            "colorPower": [
+                                0.5,
+                                0.5,
+                                0.5
+                            ],
+                            "colorOffsetScalar": 0.0,
+                            "colorScaleScalar": 0.0,
+                            "colorPowerScalar": 0.0
+                        }
+                    },
+                    "pathTracer": {
+                        "maxBounces": 8
+                    }
+                }
+            },
+            "PSSMLT": {
+                "parameters": {},
+                "passes": {
+                    "bloom": {
+                        "intensity": 0.020999999716877937,
+                        "scatter": 0.699999988079071,
+                        "filterRadius": 1.100000023841858,
+                        "levels": 5
                     },
                     "exposure": {
                         "mode": "Manual",
@@ -527,14 +354,236 @@
                             "highPercentile": 0.9800000190734863
                         }
                     },
-                    "bloom": {
-                        "intensity": 0.020999999716877937,
-                        "scatter": 0.699999988079071,
-                        "filterRadius": 1.100000023841858,
-                        "levels": 5
+                    "pssMlt": {
+                        "accumulate": true,
+                        "maxBounces": 8,
+                        "chainCount": 4096,
+                        "bootstrapSamples": 65536,
+                        "mutationsPerFrame": 16,
+                        "seed": 1,
+                        "useRussianRoulette": true,
+                        "largeStepProbability": 0.30000001192092896,
+                        "minStep": 0.0009765625,
+                        "maxStep": 0.015625,
+                        "combineLargeSteps": true
                     },
                     "toneMapping": {
                         "mode": "Neutral"
+                    }
+                }
+            },
+            "PathReuse": {
+                "parameters": {
+                    "accumulate": true,
+                    "display": {
+                        "hdr": true,
+                        "postProcess": "Falcor",
+                        "bloom": true
+                    }
+                },
+                "passes": {
+                    "falcor": {
+                        "toneMapper": {
+                            "exposureCompensation": 0.0,
+                            "autoExposure": false,
+                            "filmSpeed": 100.0,
+                            "fNumber": 1.0,
+                            "shutter": 1.0,
+                            "exposureMode": "AperturePriority",
+                            "whiteBalance": false,
+                            "whitePoint": 6500.0,
+                            "mode": "Aces",
+                            "clampOutput": true,
+                            "whiteMaxLuminance": 1.0,
+                            "whiteScale": 11.199999809265137
+                        },
+                        "simplePostFx": {
+                            "enabled": true,
+                            "wipe": 0.0,
+                            "bloomAmount": 0.0,
+                            "starAmount": 0.0,
+                            "starAngle": 0.10000000149011612,
+                            "vignetteAmount": 0.0,
+                            "chromaticAberrationAmount": 0.0,
+                            "barrelDistortAmount": 0.0,
+                            "saturationCurve": [
+                                1.0,
+                                1.0,
+                                1.0
+                            ],
+                            "colorOffset": [
+                                0.5,
+                                0.5,
+                                0.5
+                            ],
+                            "colorScale": [
+                                0.5,
+                                0.5,
+                                0.5
+                            ],
+                            "colorPower": [
+                                0.5,
+                                0.5,
+                                0.5
+                            ],
+                            "colorOffsetScalar": 0.0,
+                            "colorScaleScalar": 0.0,
+                            "colorPowerScalar": 0.0
+                        }
+                    },
+                    "pathReuse": {
+                        "maxBounces": 6,
+                        "lightSamples": 1,
+                        "grouping": "NRooks",
+                        "reusePaths": true,
+                        "shiftGroups": true
+                    }
+                }
+            },
+            "PhotonMapping": {
+                "parameters": {
+                    "accumulate": true,
+                    "display": {
+                        "hdr": true,
+                        "postProcess": "Falcor",
+                        "bloom": true
+                    }
+                },
+                "passes": {
+                    "falcor": {
+                        "toneMapper": {
+                            "exposureCompensation": 0.0,
+                            "autoExposure": false,
+                            "filmSpeed": 100.0,
+                            "fNumber": 1.0,
+                            "shutter": 1.0,
+                            "exposureMode": "AperturePriority",
+                            "whiteBalance": false,
+                            "whitePoint": 6500.0,
+                            "mode": "Aces",
+                            "clampOutput": true,
+                            "whiteMaxLuminance": 1.0,
+                            "whiteScale": 11.199999809265137
+                        },
+                        "simplePostFx": {
+                            "enabled": true,
+                            "wipe": 0.0,
+                            "bloomAmount": 0.0,
+                            "starAmount": 0.0,
+                            "starAngle": 0.10000000149011612,
+                            "vignetteAmount": 0.0,
+                            "chromaticAberrationAmount": 0.0,
+                            "barrelDistortAmount": 0.0,
+                            "saturationCurve": [
+                                1.0,
+                                1.0,
+                                1.0
+                            ],
+                            "colorOffset": [
+                                0.5,
+                                0.5,
+                                0.5
+                            ],
+                            "colorScale": [
+                                0.5,
+                                0.5,
+                                0.5
+                            ],
+                            "colorPower": [
+                                0.5,
+                                0.5,
+                                0.5
+                            ],
+                            "colorOffsetScalar": 0.0,
+                            "colorScaleScalar": 0.0,
+                            "colorPowerScalar": 0.0
+                        }
+                    },
+                    "photonMapping": {
+                        "maxPathLength": 8,
+                        "photonsPerFrame": 65536,
+                        "gatherRadius": 0.009999999776482582
+                    }
+                }
+            },
+            "Restir": {
+                "parameters": {
+                    "accumulate": false,
+                    "display": {
+                        "hdr": true,
+                        "postProcess": "Falcor",
+                        "bloom": true
+                    }
+                },
+                "passes": {
+                    "falcor": {
+                        "toneMapper": {
+                            "exposureCompensation": 0.0,
+                            "autoExposure": false,
+                            "filmSpeed": 100.0,
+                            "fNumber": 1.0,
+                            "shutter": 1.0,
+                            "exposureMode": "AperturePriority",
+                            "whiteBalance": false,
+                            "whitePoint": 6500.0,
+                            "mode": "Aces",
+                            "clampOutput": true,
+                            "whiteMaxLuminance": 1.0,
+                            "whiteScale": 11.199999809265137
+                        },
+                        "simplePostFx": {
+                            "enabled": true,
+                            "wipe": 0.0,
+                            "bloomAmount": 0.0,
+                            "starAmount": 0.0,
+                            "starAngle": 0.10000000149011612,
+                            "vignetteAmount": 0.0,
+                            "chromaticAberrationAmount": 0.0,
+                            "barrelDistortAmount": 0.0,
+                            "saturationCurve": [
+                                1.0,
+                                1.0,
+                                1.0
+                            ],
+                            "colorOffset": [
+                                0.5,
+                                0.5,
+                                0.5
+                            ],
+                            "colorScale": [
+                                0.5,
+                                0.5,
+                                0.5
+                            ],
+                            "colorPower": [
+                                0.5,
+                                0.5,
+                                0.5
+                            ],
+                            "colorOffsetScalar": 0.0,
+                            "colorScaleScalar": 0.0,
+                            "colorPowerScalar": 0.0
+                        }
+                    }
+                }
+            },
+            "RestirPT": {
+                "parameters": {
+                    "accumulate": true,
+                    "display": {
+                        "hdr": true,
+                        "postProcess": "Falcor",
+                        "bloom": true
+                    }
+                },
+                "passes": {
+                    "restirPT": {
+                        "maxBounces": 6,
+                        "minRoughness": 0.20000000298023224,
+                        "minDistance": 0.009999999776482582,
+                        "temporalReuse": true,
+                        "spatialReuse": true,
+                        "indirectOnly": false
                     }
                 }
             }

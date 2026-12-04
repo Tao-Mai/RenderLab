@@ -1,24 +1,21 @@
 #include "render/Renderer.h"
 
 #include "algorithms/AlgorithmRegistry.h"
-#include "asset/AssetManager.h"
 #include "asset/BuiltinAssets.h"
-#include "core/Context.h"
+#include "core/Config.h"
 #include "core/Logger.h"
 #include "core/Window.h"
 #include "render/RenderContext.h"
 #include "render/RhiUtils.h"
-#include "render/graph/RenderPassStandardFlags.h"
 #include "render/resources/ShaderBinder.h"
+#include "scene/SceneManager.h"
 
 #include <GLFW/glfw3.h>
 #define GLFW_EXPOSE_NATIVE_WIN32
 #include <GLFW/glfw3native.h>
 #include <slang-rhi.h>
 
-#include <algorithm>
 #include <array>
-#include <cmath>
 #include <glm/vec2.hpp>
 #include <utility>
 
@@ -27,23 +24,7 @@ namespace
 constexpr std::array kRequiredDeviceFeatures{
     rhi::Feature::Surface, rhi::Feature::Rasterization, rhi::Feature::ParameterBlock, rhi::Feature::RayTracing
 };
-
-rhi::Viewport clampViewport(rhi::Viewport viewport, const rhi::SurfaceConfig& surface)
-{
-    const float width  = float(surface.width);
-    const float height = float(surface.height);
-
-    viewport.originX = std::floor(std::clamp(viewport.originX, 0.0f, width - 1.0f));
-    viewport.originY = std::floor(std::clamp(viewport.originY, 0.0f, height - 1.0f));
-    viewport.extentX = std::floor(std::clamp(viewport.extentX, 1.0f, width - viewport.originX));
-    viewport.extentY = std::floor(std::clamp(viewport.extentY, 1.0f, height - viewport.originY));
-
-    return viewport;
-}
 }  // namespace
-
-Renderer::Renderer()  = default;
-Renderer::~Renderer() = default;
 
 void Renderer::init()
 {
@@ -58,12 +39,13 @@ void Renderer::init()
     rhiCheck(rhi::getRHI()->createDevice(desc, device.writeRef()));
     rhiCheck(device->getQueue(rhi::QueueType::Graphics, queue.writeRef()));
     rhiCheck(device->createFence({}, frameFence.writeRef()));
-    shaders.init(device);
+
+    shaders.init(*device);
     initSurface();
 
-    const auto& assets = *context().assetManager;
-    resources.init(*device, assets);
-    gpuScene.init(*device, assets, resources, shaders);
+    resources.init(*device);
+    gpuScene.init(*device, resources, shaders);
+    sceneGeneration = SceneManager::get().sceneGeneration();
     waitIdle();
     applyConfiguration();
 }
@@ -81,91 +63,62 @@ void Renderer::shutdown() noexcept
     waitIdle();
 
     renderGraph.reset();
-    blitPipeline.setNull();
     gpuScene.shutdown();
     resources.shutdown();
+    blitPipeline.setNull();
     surface.setNull();
     shaders.shutdown();
     frameFence.setNull();
     queue.setNull();
     device.setNull();
 
-    lastSubmittedFrame   = 0;
-    activeFramesInFlight = kMaxFramesInFlight;
-    appliedGraphType     = RenderGraphType::Minimal;
+    lastSubmittedFrame = 0;
+    surfaceDirty       = false;
+    appliedGraphId.clear();
     appliedGraphSettings = {};
     appliedPasses        = {};
 }
 
-void Renderer::initBlit()
+SceneUpdateFlags Renderer::updateScene(glm::uvec2 extent, rhi::ICommandEncoder& commands)
 {
-    rhi::ColorTargetDesc color;
-    color.format = surface->getConfig()->format;
+    auto&      sceneManager = SceneManager::get();
+    const auto generation   = sceneManager.sceneGeneration();
+    if (sceneGeneration != generation)
+    {
+        waitIdle();
+        renderGraph.reset();
+        gpuScene.shutdown();
+        resources.clear();
 
-    rhi::RenderPipelineDesc desc;
-    desc.program                      = shaders.getProgram("postprocess/blit.slang", {"vertMain", "fragMain"});
-    desc.targets                      = &color;
-    desc.targetCount                  = 1;
-    desc.depthStencil.depthTestEnable = false;
-    desc.depthStencil.depthWriteEnable = false;
-    desc.rasterizer.scissorEnable     = true;
-    rhiCheck(device->createRenderPipeline(desc, blitPipeline.writeRef()));
+        // Drain deferred RHI deletions before allocating the new scene.
+        waitIdle();
+        gpuScene.init(*device, resources, shaders);
+        sceneGeneration = generation;
+    }
+
+    return gpuScene.update(sceneManager.scene(), extent, commands);
 }
 
-void Renderer::recordPresentation(
-    rhi::ICommandEncoder&                                          commands,
-    rhi::ITexture&                                                 backBuffer,
-    const rhi::Viewport&                                           viewport,
-    const std::function<void(rhi::IRenderPassEncoder&, uint32_t)>& recordUi,
-    uint32_t                                                       frameIndex
-)
+void Renderer::applyConfiguration()
 {
-    const auto source = renderGraph->getOutputTexture(0);
-    const auto target = backBuffer.getDefaultView();
-    CHECK(target);
-
-    rhi::RenderPassColorAttachment color;
-    color.view          = target;
-    color.loadOp        = rhi::LoadOp::Clear;
-    color.clearValue[3] = 1.0f;
-
-    auto* pass = commands.beginRenderPass({&color, 1});
-    CHECK(pass);
-
-    auto* object = pass->bindPipeline(blitPipeline);
-    CHECK(object);
-
-    const ShaderBinder root(object);
-    root["sourceImage"]  = source.get();
-    root["pointSampler"] = resources.sampler(BuiltinAssets::Sampler::nearestClamp);
-    pass->setRenderState(viewportState(viewport));
-    pass->draw({3});
-
-    if (recordUi)
-        recordUi(*pass, frameIndex);
-    pass->end();
-}
-
-std::shared_ptr<RenderGraph> Renderer::applyConfiguration()
-{
-    const auto&                  settings      = context().config.renderer;
-    const auto&                  configuration = settings.graphs.get(settings.graph);
-    const bool                   graphChanged  = settings.graph != appliedGraphType;
-    bool                         graphRebuilt  = false;
-    std::shared_ptr<RenderGraph> previousGraph;
+    const auto& settings      = ConfigManager::get().settings.renderer;
+    const auto& configuration = settings.current();
+    const bool  graphChanged  = settings.graph != appliedGraphId;
+    bool        graphRebuilt  = false;
 
     if (!renderGraph || graphChanged || configuration.parameters != appliedGraphSettings)
     {
-        auto candidate = buildAlgorithmGraph(settings.graph, device, configuration.parameters);
-        if (!renderGraph || graphChanged || configuration.parameters.accumulate != appliedGraphSettings.accumulate ||
-            !renderGraph->hasSameTopology(*candidate))
+        auto candidate = findAlgorithmGraph(settings.graph)->build(device, configuration.parameters);
+        if (!renderGraph || graphChanged || !renderGraph->hasSameTopology(*candidate))
         {
             candidate->setScene(&gpuScene);
-            // Keep the old graph alive until compileGraph() waits for the queue.
-            previousGraph = std::exchange(renderGraph, std::move(candidate));
-            graphRebuilt  = true;
+            if (renderGraph)
+                waitIdle();
+
+            renderGraph  = std::move(candidate);
+            graphRebuilt = true;
         }
-        appliedGraphType     = settings.graph;
+        appliedGraphId       = settings.graph;
         appliedGraphSettings = configuration.parameters;
     }
 
@@ -174,20 +127,16 @@ std::shared_ptr<RenderGraph> Renderer::applyConfiguration()
         renderGraph->applyPassSettings(configuration.passes);
         appliedPasses = configuration.passes;
     }
-
-    return previousGraph;
 }
+
 
 void Renderer::compileGraph()
 {
-    if (!renderGraph->needsCompilation())
-        return;
-
-    waitIdle();
+    if (renderGraph->hasExecutable())
+        waitIdle();
 
     RenderContext compileContext{.shaderManager = &shaders, .resources = &resources};
     renderGraph->compile(&compileContext);
-    activeFramesInFlight = renderGraph->getMaxFramesInFlight();
 
     const auto color = renderGraph->getOutputTexture(0);
     CHECK(
@@ -201,12 +150,12 @@ void Renderer::compileGraph()
 
 void Renderer::initSurface()
 {
-    const auto& window = *context().window;
     rhiCheck(device->createSurface(
-        rhi::WindowHandle::fromHwnd(glfwGetWin32Window(window.nativeHandle())), surface.writeRef()
+        rhi::WindowHandle::fromHwnd(glfwGetWin32Window(Window::get().nativeHandle())),
+        surface.writeRef()
     ));
 
-    const auto [width, height] = window.framebufferSize();
+    const auto [width, height] = Window::get().framebufferSize();
     rhi::SurfaceConfig config;
     config.width             = uint32_t(width);
     config.height            = uint32_t(height);
@@ -214,96 +163,114 @@ void Renderer::initSurface()
     config.format            = surface->getInfo().preferredFormat;
     config.usage             = rhi::TextureUsage::RenderTarget;
     rhiCheck(surface->configure(config));
-    if (!blitPipeline || blitPipeline->getDesc().targets[0].format != config.format)
-        initBlit();
+
+    if (!blitPipeline || blitPipeline->getDesc().targets[0].format != surfaceFormat())
+    {
+        rhi::ColorTargetDesc color;
+        color.format = surfaceFormat();
+
+        rhi::RenderPipelineDesc desc;
+        desc.program                       = shaders.getProgram("postprocess/blit.slang", {"vertMain", "fragMain"});
+        desc.targets                       = &color;
+        desc.targetCount                   = 1;
+        desc.depthStencil.depthTestEnable  = false;
+        desc.depthStencil.depthWriteEnable = false;
+        rhiCheck(device->createRenderPipeline(desc, blitPipeline.writeRef()));
+    }
 }
 
-void Renderer::resizeSurface()
+void Renderer::syncSurface(uint32_t width, uint32_t height)
 {
+    const auto& surfaceConfig = *surface->getConfig();
+    if (!surfaceDirty && surfaceConfig.width == width && surfaceConfig.height == height)
+        return;
+
     waitIdle();
     surface.setNull();
     initSurface();
+    surfaceDirty = false;
 }
 
-RenderFrameResult Renderer::render(
-    const Scene&                                                    scene,
-    uint64_t                                                        sceneGeneration,
-    const rhi::Viewport&                                            displayViewport,
-    const std::function<void(rhi::IRenderPassEncoder&, uint32_t)>& recordUi,
-    float                                                           deltaSeconds
-)
+std::optional<SurfaceFrame> Renderer::beginFrame()
 {
-    const auto&      surfaceConfig = *surface->getConfig();
-    const auto       viewport      = clampViewport(displayViewport, surfaceConfig);
-    const glm::uvec2 renderExtent{uint32_t(viewport.extentX), uint32_t(viewport.extentY)};
-
-    if (gpuScene.sceneGeneration() != 0 && gpuScene.sceneGeneration() != sceneGeneration)
+    SurfaceFrame frame;
+    const auto result = surface->acquireNextImage(frame.colorTarget.writeRef());
+    if (SLANG_FAILED(result))
     {
-        waitIdle();
+        const auto [width, height] = Window::get().framebufferSize();
+        const auto& config = *surface->getConfig();
+        if (uint32_t(width) == config.width && uint32_t(height) == config.height)
+            rhiCheck(result);
 
-        // Shader objects in the graph also retain scene textures and buffers.
-        renderGraph.reset();
-        gpuScene.shutdown();
-        resources.clear();
+        surfaceDirty = true;
 
-        // Drain RHI deferred deletions before allocating the next scene.
-        waitIdle();
-        gpuScene.init(*device, *context().assetManager, resources, shaders);
+        return std::nullopt;
     }
 
-    {
-        const auto previousGraph = applyConfiguration();
-        renderGraph->onResize(renderExtent, surfaceConfig.format);
+    const uint64_t submission = lastSubmittedFrame + 1;
+    if (submission > kMaxFramesInFlight)
+        waitForFrame(submission - kMaxFramesInFlight);
+
+    frame.index = static_cast<uint32_t>(lastSubmittedFrame % kMaxFramesInFlight);
+    rhiCheck(queue->createCommandEncoder(frame.commands.writeRef()));
+
+    return frame;
+}
+
+void Renderer::renderScene(const SurfaceFrame& frame, float deltaSeconds)
+{
+    const auto size = frame.colorTarget->getDesc().size;
+    const glm::uvec2 extent{size.width, size.height};
+
+    const auto updates = updateScene(extent, *frame.commands);
+
+    applyConfiguration();
+    renderGraph->onResize(extent, surfaceFormat());
+    if (renderGraph->needsCompilation())
         compileGraph();
-    }
 
-    const uint64_t submissionValue = lastSubmittedFrame + 1;
-    if (submissionValue > activeFramesInFlight)
-        waitForFrame(submissionValue - activeFramesInFlight);
-
-    rhi::ComPtr<rhi::ICommandEncoder> commands;
-    rhiCheck(queue->createCommandEncoder(commands.writeRef()));
-
-    const auto updates = gpuScene.update(scene, sceneGeneration, renderExtent, *commands);
-
-    RenderContext frame{
-        .commands      = commands.get(),
+    RenderContext context{
+        .commands      = frame.commands.get(),
         .shaderManager = &shaders,
         .resources     = &resources,
-        .frameIndex    = static_cast<uint32_t>(lastSubmittedFrame % activeFramesInFlight),
         .deltaSeconds  = deltaSeconds,
     };
 
-    renderGraph->onSceneUpdates(&frame, updates);
+    renderGraph->onSceneUpdates(&context, updates);
 
     if (renderGraph->needsCompilation())
-    {
         compileGraph();
-        frame.frameIndex = static_cast<uint32_t>(lastSubmittedFrame % activeFramesInFlight);
-    }
 
-    rhi::ComPtr<rhi::ITexture> backBuffer;
-    const auto                 acquired      = surface->acquireNextImage(backBuffer.writeRef());
-    const bool                 imageAcquired = SLANG_SUCCEEDED(acquired);
+    renderGraph->execute(&context);
 
-    if (imageAcquired)
-    {
-        CHECK(backBuffer);
-        renderGraph->getPassesDictionary()[kRenderPassRefreshFlags] = std::to_underlying(RenderPassRefreshFlags::None);
-        renderGraph->execute(&frame);
-        recordPresentation(*commands, *backBuffer, viewport, recordUi, frame.frameIndex);
-    }
-    else
-    {
-        const auto [width, height] = context().window->framebufferSize();
-        const auto* config         = surface->getConfig();
-        if (uint32_t(width) == config->width && uint32_t(height) == config->height)
-            rhiCheck(acquired);
-    }
+    blitSceneOutput(frame);
+}
 
-    // Submit recorded scene updates even when the swapchain needs rebuilding.
+void Renderer::blitSceneOutput(const SurfaceFrame& frame)
+{
+    auto target = frame.colorTarget->getDefaultView();
+    CHECK(target);
+    rhi::RenderPassColorAttachment color;
+    color.view   = target;
+    color.loadOp = rhi::LoadOp::DontCare;
+
+    auto* pass = frame.commands->beginRenderPass({&color, 1});
+    CHECK(pass);
+    auto* object = pass->bindPipeline(blitPipeline);
+    CHECK(object);
+    const ShaderBinder root(object);
+    root["sourceImage"]  = renderGraph->getOutputTexture(0).get();
+    root["pointSampler"] = resources.sampler(BuiltinAssets::Sampler::nearestClamp);
+    pass->setRenderState(fullscreenState(frame.colorTarget->getDesc().size));
+    pass->draw({3});
+    pass->end();
+}
+
+void Renderer::present(const SurfaceFrame& frame)
+{
+    const uint64_t submissionValue = lastSubmittedFrame + 1;
     rhi::ComPtr<rhi::ICommandBuffer> commandBuffer;
-    rhiCheck(commands->finish(commandBuffer.writeRef()));
+    rhiCheck(frame.commands->finish(commandBuffer.writeRef()));
     auto* buffer = commandBuffer.get();
     auto* fence  = frameFence.get();
 
@@ -316,8 +283,5 @@ RenderFrameResult Renderer::render(
     }));
     lastSubmittedFrame = submissionValue;
 
-    if (imageAcquired)
-        rhiCheck(surface->present());
-
-    return imageAcquired ? RenderFrameResult::Presented : RenderFrameResult::SwapchainNeedsRebuild;
+    rhiCheck(surface->present());
 }

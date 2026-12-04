@@ -6,27 +6,50 @@
 #include <filesystem>
 #include <functional>
 #include <map>
-#include <optional>
-#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
 
 using ShaderDefines = std::map<std::string, std::string, std::less<>>;
 
+inline bool setShaderDefine(ShaderDefines& defines, std::string_view name, std::string_view value)
+{
+    const auto entry = defines.find(name);
+    if (entry == defines.end())
+    {
+        defines.emplace(name, value);
+
+        return true;
+    }
+    if (entry->second == value)
+        return false;
+
+    entry->second = value;
+
+    return true;
+}
+
+inline bool setShaderDefines(ShaderDefines& defines, const ShaderDefines& nextDefines)
+{
+    bool changed = false;
+    for (const auto& [name, value] : nextDefines)
+        changed |= setShaderDefine(defines, name, value);
+
+    return changed;
+}
+
 class ShaderManager
 {
 public:
     [[nodiscard]] static rhi::IPersistentCache* persistentCache();
 
-    void init(rhi::IDevice* device);
+    void init(rhi::IDevice& device);
     void shutdown() noexcept;
 
     [[nodiscard]] rhi::IShaderProgram* getProgram(
-        std::string_view                   source,
-        std::vector<std::string>           entries,
-        const ShaderDefines&               defines  = {},
-        std::span<const std::string_view>  includes = {}
+        std::string_view         source,
+        std::vector<std::string> entries,
+        const ShaderDefines&     defines = {}
     );
 
 private:
@@ -37,8 +60,6 @@ private:
         std::vector<std::string> entries;
 
         ShaderDefines defines;
-
-        std::vector<std::string> includes;
 
         auto operator<=>(const ProgramKey&) const = default;
     };

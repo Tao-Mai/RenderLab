@@ -1,19 +1,9 @@
 # 原生 Python 场景
 
-`.pyscene` 接入 `ModelImport::open()`、`AssetImporter::loadScene()` 和 `SceneManager::loadSource()`。
-程序嵌入 CPython，直接执行源脚本，Python 对象通过原生绑定修改正在构建的材质、网格实例、相机和灯光。
+导入 `.pyscene` 时，程序嵌入 CPython，直接执行源脚本，Python 对象通过原生绑定修改正在构建的材质、网格实例、相机和灯光。
 脚本可以使用循环、字典、函数、标准库和同目录 Python 模块。
 
-直接打开并渲染原始文件：
-
-```powershell
-.\build\release\RenderLab.exe --scene resource/rtpm/Scenes/caustic-glass/caustic_glass.pyscene
-```
-
-此入口在内存中构建 Scene，Mesh 和材质复用现有资产管线，不生成 Scene JSON。
-退出时保留原来配置的启动场景。相机捕获会显式保存当前场景快照。
-
-需要加入编辑器的场景列表时，使用同一个原生执行入口导入并保存：
+使用 `--import-scene` 将脚本和它引用的资源转换为本地资产。编辑器按资产 ID 加载已导入的场景。
 
 ```powershell
 .\build\release\RenderLab.exe --import-scene resource/rtpm/Scenes/veach-bidir/veachBiDir.pyscene --id rtpm_veach_bidir

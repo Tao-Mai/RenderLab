@@ -9,7 +9,7 @@ class GdMltPass final : public RenderPass
 public:
     static constexpr std::string_view kType = "GradientDomainMLT";
 
-    explicit GdMltPass(rhi::ComPtr<rhi::IDevice> device, bool accumulate);
+    explicit GdMltPass(rhi::ComPtr<rhi::IDevice> device);
     RenderPassReflection reflect(const ResourceCache::DefaultProperties& defaults) override;
     void                 compile(RenderContext* context, const CompileData& compileData) override;
     void                 setScene(GpuScene* scene) override;
@@ -18,7 +18,7 @@ public:
 
 private:
     static bool
-    drawSettings(Gui::Widgets& widgets, GdMltSettings& edited, const GdMltPass& pass, const PassEditorContext& context);
+    drawSettings(Gui::Widgets& widgets, GdMltSettings& edited, const GdMltPass& pass);
     void onSettingsChanged(const GdMltSettings& previous);
     void bindSampling(ShaderBinder& var, const RenderData& data) const;
     void bootstrap(RenderContext* context, const RenderData& data, rhi::IAccelerationStructure* tlas);
@@ -32,6 +32,5 @@ private:
     ComputeProgram resolveProgram;
     ComputeProgram normalizeProgram;
     uint32_t       frameIndex = 0;
-    bool           accumulate;
     bool           optionsChanged = false;
 };

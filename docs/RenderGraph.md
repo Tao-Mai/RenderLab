@@ -10,7 +10,9 @@
 再由 `GradientReconstructionPass` 重建。它复用公共输出链的 HDR 与后处理，但不再叠加 `AccumulatePass`。
 参见 [实现与实验](../src/algorithms/gdmlt/README.md)。
 
-`buildAlgorithmGraph()` 统一按 `RenderGraphType` 创建各算法渲染图：单 Pass 算法通过 `buildSinglePassAlgorithmGraph()` 复用公共构图流程，多 Pass 算法（如 `buildGdMltGraph()`）连接内部 Pass 后通过 `addAlgorithmOutput()` 按累积、HDR、后处理和 Bloom 设置连接端口并标记呈现输出。右侧 Graph 设置前的 `Render graph` 下拉框选择当前构图，选择保存在 `renderer.graph`，随配置在正常退出时写入，下次启动恢复。Pass 通过 `RenderPassReflection` 声明输入输出和内部资源。 [算法注册](../src/algorithms/AlgorithmRegistry.cpp) · [公共构图](../src/algorithms/shared/AlgorithmGraph.h) · [Pass 实现](../src/render/graph/RenderPass.cpp)
+每个算法的 `*Graph.cpp` 定义自己的 Pass、连线和输出。`AlgorithmRegistry` 登记配置 ID、编辑器名称和构图函数。编辑器按注册表列出算法，选中的 ID 保存在 `renderer.graph`。每张图通过 `bindSettings<T>()` 读取自己的参数类型，由该类型的 `renderUI()` 绘制图级设置。配置中的空对象 `parameters: {}` 表示使用该图的默认值。
+
+输出逐帧样本的图通过 `addSampleOutput()` 接入可选的 `AccumulatePass`。这些图绑定 `SampleOutputSettings`，其中 `accumulate` 决定是否连接通用累积，`display` 保存后处理设置。GDPT、GDMLT、PSSMLT 和 Image-Space Control Variates 在各自的 Pass 设置中提供累积开关。各图通过 `addDisplayOutput()` 连接后处理与调试输出。 [算法注册](../src/algorithms/AlgorithmRegistry.cpp) · [公共构图](../src/algorithms/shared/AlgorithmGraph.h) · [Pass 实现](../src/render/graph/RenderPass.cpp)
 
 `DirectedGraph` 存储节点 ID、边 ID 及入边和出边。`RenderGraph` 另存实例名到节点 ID 的索引、节点上的 Pass 和属性、边两端的端口名。输出用 `(nodeId, field)` 表示并保留标记顺序，Renderer 将索引 `0` 作为呈现输出。 [图结构](../src/core/ds/DirectedGraph.h) · [RenderGraph](../src/render/graph/RenderGraph.h)
 
@@ -47,19 +49,19 @@ flowchart LR
 
 ## 帧执行与历史
 
-1. `Renderer::render()` 先应用配置，按图的在途帧上限等待时间线 Fence，再创建 Graphics Queue 的命令编码器。编译器把上限取为 `kMaxFramesInFlight` 与所有活跃 Pass 所声明上限的最小值。默认上限为两帧。 [帧提交](../src/render/Renderer.cpp) · [帧上限](../src/render/RenderContext.h)
-2. `GpuScene::update()` 录制场景上传并返回 `SceneUpdateFlags`。Renderer 将标志交给图，图通知所有 Pass。由于 Renderer 复用同一个 `GpuScene`，场景代次变化时图也会再次调用各 Pass 的 `setScene()`。光追资源由需要它的 Pass 向 `GpuScene` 请求，构建或上传命令录在同一个编码器中。 [场景更新](../src/render/GpuScene.cpp) · [图的场景通知](../src/render/graph/RenderGraph.cpp)
-3. 成功获取交换链图像后，Renderer 重置图共享字典的 `kRenderPassRefreshFlags`，进入 `RenderGraph::execute()`。`RenderGraphExe` 依拓扑顺序把 `RenderContext` 和 `RenderData` 交给各 Pass。`RenderData` 用局部端口名查找槽位，返回图持有的原生纹理或缓冲指针。Pass 绑定实际对象并录制绘制、计算或光追命令，slang-rhi 根据录制的用法跟踪资源状态并处理屏障。 [执行器](../src/render/graph/RenderGraphExe.cpp) · [RenderData](../src/render/graph/RenderPass.cpp) · [RenderContext](../src/render/RenderContext.h)
-4. `Renderer::recordPresentation()` 将索引 `0` 对应的可采样二维纹理绘制到交换链图像，并在同一个 RHI Render Pass 中录制编辑器 UI。命令缓冲提交时推进 Fence 值，随后呈现。 [呈现与提交](../src/render/Renderer.cpp)
+1. `Renderer::beginFrame()` 获取交换链图像，按在途帧上限等待时间线 Fence，再创建命令编码器。Engine 调用 `renderScene()`，Renderer 根据窗口颜色附件的像素尺寸更新场景与渲染图。在途帧上限由 Renderer 统一设为两帧。 [帧提交](../src/render/Renderer.cpp) · [帧上限](../src/render/Renderer.h)
+2. `GpuScene::update()` 录制场景上传并返回 `SceneUpdateFlags`。Renderer 将标志交给图，图通知所有 Pass。Renderer 在更新前比较场景代次，切场景时先释放旧图和 GPU 资源。GPU 场景首次上传会发出 `Scene` 标志，图据此通知各 Pass 重置场景历史。光追资源由需要它的 Pass 向 `GpuScene` 请求，构建或上传命令录在同一个编码器中。 [场景更新](../src/render/GpuScene.cpp) · [图的场景通知](../src/render/graph/RenderGraph.cpp)
+3. 成功获取交换链图像后，Renderer 调用 `RenderGraph::execute()`，图执行器以本帧的 `RenderPassRefreshFlags` 为初始刷新状态，依拓扑顺序把 `RenderContext` 和 `RenderData` 交给各 Pass。`RenderData` 用局部端口名查找槽位，返回图持有的原生纹理或缓冲指针，并通过刷新标志在 Pass 间传递选项变更。Pass 绑定实际对象并录制绘制、计算或光追命令，slang-rhi 根据录制的用法跟踪资源状态并处理屏障。 [执行器](../src/render/graph/RenderGraphExe.cpp) · [RenderData](../src/render/graph/RenderPass.cpp) · [RenderContext](../src/render/RenderContext.h)
+4. Renderer 将第一个输出纹理绘制到交换链图像。EditorBackend 加载同一颜色附件并叠加 UI，Renderer 随后提交并呈现。 [呈现与提交](../src/render/Renderer.cpp)
 
 图内槽位的 GPU 对象随执行器跨帧保留。`RenderData::invalidateHistory()` 递增槽位的 `historyRevision`，所有端口别名读取同一个版本。[槽位版本](../src/render/graph/ResourceCache.h)
 
 ## 图替换与重编译
 
-构图选择或图级设置变化时，Renderer 创建候选图。`hasSameTopology()` 比较实例名及其 Pass 类型、边端点集合和有序输出。构图选择未变且拓扑相同时沿用原 Pass 实例。切换构图或拓扑变化时，新图接收 Surface 的尺寸与格式以及 `GpuScene`，Renderer 持有旧图直到队列空闲。 [图替换](../src/render/Renderer.cpp) · [拓扑比较](../src/render/graph/RenderGraph.cpp)
+构图选择或图级设置变化时，Renderer 创建候选图。`hasSameTopology()` 比较实例名及其 Pass 类型、边端点集合和有序输出。构图选择未变且拓扑相同时沿用原 Pass 实例。替换已有图时，`applyConfiguration()` 先等待 Graphics Queue 空闲，再把当前图换成候选图。 [图替换](../src/render/Renderer.cpp) · [拓扑比较](../src/render/graph/RenderGraph.cpp)
 
 `RenderGraph::applyPassSettings()` 通过各 Pass 的设置绑定名称，从当前 graph 的覆盖表读取类型化设置；未配置的 Pass 使用自身 Settings 的默认值。覆盖项必须包含该设置类型的完整字段。编辑器只写入发生修改的设置，恢复默认值时删除覆盖项，新增 Pass 无需修改全局参数全集。设置变化时调用 Pass 的更新回调，Pass 可通过 `requestRecompile()` 让图重新编译。添加或移除节点、边、输出，以及 Surface 默认尺寸或格式变化也会使编译结果失效。 [设置应用](../src/render/graph/RenderGraph.cpp) · [Pass 设置](../src/render/graph/RenderPassSettings.h)
 
 外部输入新增、移除或资源描述变化时同样使图失效。替换为同描述的对象时，如果现有执行结果有效，`RenderGraph::setInput()` 直接更新已编译槽位的 RHI 引用，经过该槽位的下游端口和图输出随之看到新对象。 [外部输入](../src/render/graph/RenderGraph.cpp) · [执行器槽位更新](../src/render/graph/RenderGraphExe.cpp)
 
-`Renderer::compileGraph()` 在编译结果失效时等待 Graphics Queue 空闲，然后重新编译并更新在途帧上限，校验首个输出可供呈现采样。图重新编译时创建新的执行器和缓存，重新登记槽位、分配图内资源并初始化槽位的历史版本。场景更新回调触发重编译时，Renderer 在本帧图执行前完成这一步。 [重新编译](../src/render/Renderer.cpp) · [执行结果替换](../src/render/graph/RenderGraph.cpp)
+`Renderer::compileGraph()` 在重编译已有执行器前等待 Graphics Queue 空闲。编译完成后，Renderer 校验首个输出可供呈现采样。图重新编译时创建新的执行器和缓存，重新登记槽位、分配图内资源并初始化槽位的历史版本。场景更新回调触发重编译时，Renderer 在本帧图执行前完成这一步。 [重新编译](../src/render/Renderer.cpp) · [执行结果替换](../src/render/graph/RenderGraph.cpp)

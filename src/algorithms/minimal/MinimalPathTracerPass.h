@@ -21,8 +21,7 @@ private:
     static bool drawSettings(
         Gui::Widgets&                widgets,
         MinimalPathTracerSettings&   editedSettings,
-        const MinimalPathTracerPass& pass,
-        const PassEditorContext&     context
+        const MinimalPathTracerPass& pass
     );
 
     MinimalPathTracerSettings        settings;

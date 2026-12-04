@@ -12,26 +12,20 @@ namespace
 constexpr uint32_t kSceneMask          = 0x01;
 constexpr uint32_t kInstanceIndexLimit = 1u << 24;
 
-rhi::AccelerationStructureBuildInput triangleGeometry(
-    rhi::IBuffer* vertices,
-    uint32_t      stride,
-    uint32_t      vertexCount,
-    rhi::IBuffer* indices,
-    uint64_t      indexOffset,
-    uint32_t      indexCount
-)
+rhi::AccelerationStructureBuildInput triangleGeometry(const GpuDraw& draw)
 {
+    const auto&                          mesh = *draw.mesh;
     rhi::AccelerationStructureBuildInput input{};
     input.type                        = rhi::AccelerationStructureBuildInputType::Triangles;
     input.triangles                   = {};
-    input.triangles.vertexBuffers[0]  = vertices;
+    input.triangles.vertexBuffers[0]  = mesh.vertices();
     input.triangles.vertexBufferCount = 1;
     input.triangles.vertexFormat      = rhi::Format::RGB32Float;
-    input.triangles.vertexCount       = vertexCount;
-    input.triangles.vertexStride      = stride;
-    input.triangles.indexBuffer       = {indices, indexOffset};
+    input.triangles.vertexCount       = mesh.vertexCount();
+    input.triangles.vertexStride      = sizeof(Vertex);
+    input.triangles.indexBuffer       = {mesh.indices(), draw.firstIndex * sizeof(uint32_t)};
     input.triangles.indexFormat       = rhi::IndexFormat::Uint32;
-    input.triangles.indexCount        = indexCount;
+    input.triangles.indexCount        = draw.indexCount;
     input.triangles.flags             = rhi::AccelerationStructureGeometryFlags::Opaque;
 
     return input;
@@ -59,12 +53,7 @@ rhi::ComPtr<rhi::IAccelerationStructure> buildAccelerationStructure(
     rhi::ComPtr<rhi::IAccelerationStructure> result;
     rhiCheck(device.createAccelerationStructure(desc, result.writeRef()));
 
-    rhi::ComPtr<rhi::IBuffer> scratch;
-    rhi::BufferDesc           scratchDesc;
-    scratchDesc.size  = sizes.scratchSize;
-    scratchDesc.usage = rhi::BufferUsage::UnorderedAccess;
-    rhiCheck(device.createBuffer(scratchDesc, nullptr, scratch.writeRef()));
-
+    const auto scratch = createBuffer(device, sizes.scratchSize, rhi::BufferUsage::UnorderedAccess);
     commands.buildAccelerationStructure(build, result, nullptr, scratch, 0, nullptr);
 
     return result;
@@ -84,12 +73,11 @@ std::vector<rhi::AccelerationStructureInstanceDescGeneric> makeInstances(
 {
     CHECK(draws.size() < kInstanceIndexLimit, "ray tracing instance count exceeds the custom-index limit");
 
-    std::vector<rhi::AccelerationStructureInstanceDescGeneric> instances;
-    instances.reserve(draws.size());
-    for (const auto& draw : draws)
+    std::vector<rhi::AccelerationStructureInstanceDescGeneric> instances(draws.size());
+    for (size_t index = 0; index < draws.size(); ++index)
     {
-        const auto                                    index = instances.size();
-        rhi::AccelerationStructureInstanceDescGeneric instance{};
+        const auto& draw     = draws[index];
+        auto&       instance = instances[index];
         setInstanceTransform(instance, draw.model);
         instance.instanceID   = static_cast<uint32_t>(index);
         instance.instanceMask = kSceneMask;
@@ -97,7 +85,6 @@ std::vector<rhi::AccelerationStructureInstanceDescGeneric> makeInstances(
             (draw.isOpaque ? rhi::AccelerationStructureInstanceFlags::ForceOpaque
                            : rhi::AccelerationStructureInstanceFlags::NoOpaque);
         instance.accelerationStructure = meshBlasAddresses[index];
-        instances.push_back(instance);
     }
 
     return instances;
@@ -140,8 +127,7 @@ std::vector<rhi::AccelerationStructureHandle> SceneAccelerationStructures::recor
     bool builtBlas = false;
     for (const auto& draw : draws)
     {
-        const auto& mesh            = *draw.mesh;
-        const auto [entry, created] = meshBlasCache.try_emplace({&mesh, draw.firstIndex, draw.indexCount});
+        const auto [entry, created] = meshBlasCache.try_emplace(BlasKey{draw.mesh, draw.firstIndex, draw.indexCount});
         auto& blas                  = entry->second;
         if (created)
         {
@@ -153,15 +139,9 @@ std::vector<rhi::AccelerationStructureHandle> SceneAccelerationStructures::recor
                 draw.firstIndex
             );
 
-            const auto geometry = triangleGeometry(
-                mesh.vertices(),
-                sizeof(Vertex),
-                mesh.vertexCount(),
-                mesh.indices(),
-                draw.firstIndex * sizeof(uint32_t),
-                draw.indexCount
+            blas      = buildAccelerationStructure(
+                device, commands, rhi::AccelerationStructureKind::BottomLevel, triangleGeometry(draw)
             );
-            blas      = buildAccelerationStructure(device, commands, rhi::AccelerationStructureKind::BottomLevel, geometry);
             builtBlas = true;
         }
         addresses.push_back(blas->getHandle());

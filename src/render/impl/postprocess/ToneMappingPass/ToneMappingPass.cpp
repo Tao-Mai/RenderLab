@@ -27,7 +27,7 @@ static_assert(offsetof(ToneMappingPushConstants, encodeSrgb) == 4);
 }
 
 bool ToneMappingPass::drawSettings(
-    Gui::Widgets& widgets, ToneMappingSettings& settings, const ToneMappingPass&, const PassEditorContext&
+    Gui::Widgets& widgets, ToneMappingSettings& settings, const ToneMappingPass&
 )
 {
     return widgets.dropdown("Mode", settings.mode, {"Neutral", "Reinhard"});

@@ -27,6 +27,7 @@ struct ImageSpaceControlVariatesSettings
     static constexpr uint32_t kMaxIterations      = 1024;
     static constexpr uint32_t kMaxControlSamples  = 1048576;
 
+    bool                          accumulate      = true;
     ControlVariatesMode           mode            = ControlVariatesMode::GradientDomain;
     ControlVariatesReconstruction reconstruction  = ControlVariatesReconstruction::Weighted;
     uint32_t                      maxBounces      = 6;  // Indirect bounces, as in MinimalPathTracer.

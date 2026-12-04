@@ -55,7 +55,7 @@ git submodule update --init --recursive
 | [项目架构](docs/Architecture.md)                                          | 场景、资产、Renderer 与编辑器的职责 |
 | [渲染模块](docs/Render.md) / [RenderGraph](docs/RenderGraph.md)           | 渲染路线、资源与帧同步              |
 | [材质工作流](docs/Material.md) | MR / SG 材质求值、统一 BRDF |
-| [原生 Python 场景](docs/Pyscene.md) | 直接加载 `.pyscene`、场景 API 与 RTPM 资产 |
+| [原生 Python 场景](docs/Pyscene.md) | 导入 `.pyscene`、场景 API 与 RTPM 资产 |
 | [MinimalPathTracer](src/algorithms/minimal/README.md) | 基础路径追踪与公共采样接口 |
 | [BDPT](src/algorithms/bdpt/README.md) | 双向路径构造、连接与 MIS |
 | [Photon Mapping](src/algorithms/photon/README.md) | GPU 光子追踪、空间哈希和密度估计 |

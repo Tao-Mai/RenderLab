@@ -69,7 +69,7 @@ PathReusePass::PathReusePass(rhi::ComPtr<rhi::IDevice> targetDevice) :
 }
 
 bool PathReusePass::drawSettings(
-    Gui::Widgets& widgets, PathReuseSettings& editedSettings, const PathReusePass&, const PassEditorContext&
+    Gui::Widgets& widgets, PathReuseSettings& editedSettings, const PathReusePass&
 )
 {
     bool changed = widgets.slider("Max bounces", editedSettings.maxBounces, 0u, PathReuseSettings::kMaxBounces);

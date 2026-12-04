@@ -226,8 +226,8 @@ void FalcorPostProcess::compile(RenderContext* passContext, const CompileData& c
 
     if (parameters.toneMapper.autoExposure)
     {
-        const auto width  = std::bit_floor(std::max(1u, extent.width));
-        const auto height = std::bit_floor(std::max(1u, extent.height));
+        const auto width  = std::bit_floor(extent.width);
+        const auto height = std::bit_floor(extent.height);
         const auto levels = static_cast<uint32_t>(std::bit_width(std::max(width, height)));
         for (uint32_t level = 0; level < levels; ++level)
             compileData.addInternalTexture(luminanceImageName(level), {

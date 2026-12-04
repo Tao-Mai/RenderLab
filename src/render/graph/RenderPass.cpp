@@ -1,7 +1,7 @@
 #include "render/graph/RenderPass.h"
 
 #include "render/GpuScene.h"
-#include "render/graph/RenderPassStandardFlags.h"
+#include "render/RhiUtils.h"
 
 #include <algorithm>
 #include <utility>
@@ -24,12 +24,12 @@ rhi::IResource* RenderData::getResource(std::string_view name) const
 
 rhi::ITexture* RenderData::getTexture(std::string_view name) const
 {
-    return static_cast<rhi::ITexture*>(getResource(name));
+    return queryResource<rhi::ITexture>(getResource(name)).get();
 }
 
 rhi::IBuffer* RenderData::getBuffer(std::string_view name) const
 {
-    return static_cast<rhi::IBuffer*>(getResource(name));
+    return queryResource<rhi::IBuffer>(getResource(name)).get();
 }
 
 rhi::TextureDesc RenderPass::CompileData::getTextureDesc(std::string_view name) const
@@ -55,8 +55,7 @@ bool RenderPass::consumeOptionsChanged(const RenderData& renderData, bool& optio
     if (!optionsChanged)
         return false;
 
-    renderData.getDictionary()[kRenderPassRefreshFlags] |=
-        std::to_underlying(RenderPassRefreshFlags::RenderOptionsChanged);
+    renderData.addRefreshFlags(RenderPassRefreshFlags::RenderOptionsChanged);
     optionsChanged = false;
 
     return true;

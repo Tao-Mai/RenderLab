@@ -1,15 +1,14 @@
 #pragma once
 
-#include <glm/vec2.hpp>
 #include <slang-rhi.h>
 #include "render/RenderContext.h"
+#include "render/RhiUtils.h"
 #include "render/resources/ShaderBinder.h"
 #include "render/resources/ShaderManager.h"
 
 #include <cstdint>
 #include <string>
 #include <string_view>
-#include <utility>
 
 class GpuScene;
 
@@ -35,23 +34,17 @@ public:
 
     RayTracingProgram(rhi::IDevice& device, Desc desc, ShaderDefines defines = {});
 
-    void addDefine(std::string_view name, std::string_view value);
-    void addDefines(const ShaderDefines& nextDefines);
+    void addDefine(std::string_view name, std::string_view value) { linkRequired |= setShaderDefine(defines, name, value); }
+    void addDefines(const ShaderDefines& nextDefines) { linkRequired |= setShaderDefines(defines, nextDefines); }
     [[nodiscard]] const Version& getActiveVersion(ShaderManager& shaders);
 
     template <class Bind>
-    void dispatch(RenderContext& context, GpuScene& scene, rhi::Extent3D extent, Bind&& bind)
+    void dispatch(RenderContext& context, GpuScene& scene, DispatchExtent extent, Bind&& bind)
     {
         const auto&  version = getActiveVersion(*context.shaderManager);
         ShaderBinder binder(version.shaderObject.get());
         bind(binder);
-        submit(context, scene, version, extent);
-    }
-
-    template <class Bind>
-    void dispatch(RenderContext& context, GpuScene& scene, glm::uvec2 dims, Bind&& bind)
-    {
-        dispatch(context, scene, {dims.x, dims.y, 1}, std::forward<Bind>(bind));
+        submit(context, scene, version, extent.value);
     }
 
 private:

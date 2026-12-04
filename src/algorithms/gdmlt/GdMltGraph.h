@@ -2,9 +2,9 @@
 
 #include <memory>
 #include <slang-rhi.h>
-#include "core/Config.h"
+#include "render/RenderConfig.h"
 
 class RenderGraph;
 
 [[nodiscard]] std::shared_ptr<RenderGraph>
-buildGdMltGraph(rhi::ComPtr<rhi::IDevice> device, const RenderGraphSettings& settings);
+buildGdMltGraph(rhi::ComPtr<rhi::IDevice> device, const GraphParameters& parameters);

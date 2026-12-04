@@ -18,6 +18,7 @@ public:
     void                 execute(RenderContext* context, const RenderData& renderData) override;
 
 private:
-    std::optional<RayTracingProgram> tracer;
+    std::optional<RayTracingProgram> temporalProgram;
+    std::optional<RayTracingProgram> spatialProgram;
     uint32_t                         sampleSeed = 0;
 };

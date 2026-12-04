@@ -43,7 +43,7 @@ AccumulatePass::AccumulatePass(rhi::ComPtr<rhi::IDevice> device) :
             .ports = kPorts,
             .settings = {
                 .drawEditor = [](
-                    const RenderPass& pass, const PassEditorContext&, Gui::Widgets& widgets, RenderPassOptions&
+                    const RenderPass& pass, Gui::Widgets& widgets, RenderPassOptions&
                 )
                 {
                     const auto& accumulate = static_cast<const AccumulatePass&>(pass);
@@ -79,9 +79,7 @@ void AccumulatePass::onSceneUpdates(RenderContext*, SceneUpdateFlags) { sampleCo
 
 void AccumulatePass::execute(RenderContext* context, const RenderData& renderData)
 {
-    const auto& dictionary = renderData.getDictionary();
-    const auto refresh = dictionary.find(kRenderPassRefreshFlags);
-    if (refresh != dictionary.end() && refresh->second != std::to_underlying(RenderPassRefreshFlags::None))
+    if (renderData.getRefreshFlags() != RenderPassRefreshFlags::None)
         sampleCount = 0;
 
     const float sampleWeight = 1.0f / static_cast<float>(++sampleCount);

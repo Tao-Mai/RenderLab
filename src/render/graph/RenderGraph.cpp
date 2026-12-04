@@ -3,11 +3,11 @@
 #include "core/Logger.h"
 #include "core/ds/DirectedGraphTraversal.h"
 #include "render/GpuScene.h"
+#include "render/RenderConfig.h"
 #include "render/RenderContext.h"
 #include "render/RhiUtils.h"
 
 #include <algorithm>
-#include <tuple>
 #include <utility>
 
 namespace
@@ -77,15 +77,10 @@ void RenderGraph::applyPassSettings(const RenderPassOptions& options)
             apply(*node.pass, options);
 }
 
-uint32_t RenderGraph::getEdge(std::string_view source, std::string_view target) const
+uint32_t RenderGraph::getEdge(
+    uint32_t sourceId, std::string_view srcField, uint32_t targetId, std::string_view dstField
+) const
 {
-    const auto [srcPass, srcField] = parseFieldName(source);
-    const auto [dstPass, dstField] = parseFieldName(target);
-    const auto sourceId            = getPassIndex(srcPass);
-    const auto targetId            = getPassIndex(dstPass);
-    if (sourceId == kInvalidIndex || targetId == kInvalidIndex)
-        return kInvalidIndex;
-
     const auto& node = *graph->getNode(sourceId);
     for (uint32_t index = 0; index < node.getOutgoingEdgeCount(); ++index)
     {
@@ -108,7 +103,7 @@ uint32_t RenderGraph::addEdge(std::string_view source, std::string_view target)
     CHECK(targetId != kInvalidIndex, "unknown render pass '{}'", dstPass);
     CHECK(sourceId != targetId && (srcField.empty() == dstField.empty()), "invalid edge '{}' -> '{}'", source, target);
 
-    if (const auto existing = getEdge(source, target); existing != kInvalidIndex)
+    if (const auto existing = getEdge(sourceId, srcField, targetId, dstField); existing != kInvalidIndex)
         return existing;
 
     if (!dstField.empty())
@@ -150,22 +145,12 @@ void RenderGraph::markOutput(std::string_view outputName)
     }
 }
 
-bool RenderGraph::isGraphOutput(std::string_view outputName) const
-{
-    const auto [pass, field] = parseFieldName(outputName);
-
-    return isGraphOutput(GraphOut{getPassIndex(pass), std::string{field}});
-}
-
-bool RenderGraph::isGraphOutput(const GraphOut& output) const
-{
-    return std::ranges::find(outputs, output) != outputs.end();
-}
-
 rhi::ComPtr<rhi::IResource> RenderGraph::getOutput(std::string_view outputName)
 {
     CHECK(exe && !recompile, "compile the graph before fetching '{}'", outputName);
-    CHECK(isGraphOutput(outputName), "'{}' is not a marked graph output", outputName);
+    const auto [pass, field] = parseFieldName(outputName);
+    const GraphOut target{getPassIndex(pass), std::string{field}};
+    CHECK(std::ranges::find(outputs, target) != outputs.end(), "'{}' is not a marked graph output", outputName);
 
     return exe->getResource(outputName);
 }
@@ -207,26 +192,16 @@ bool RenderGraph::hasSameTopology(const RenderGraph& other) const
             return false;
     }
 
-    const auto edgeEndpoints = [](const RenderGraph& targetGraph)
+    for (const auto& [id, data] : edgeData)
     {
-        std::vector<std::tuple<std::string_view, std::string_view, std::string_view, std::string_view>> endpoints;
-        endpoints.reserve(targetGraph.edgeData.size());
-        for (const auto& [id, data] : targetGraph.edgeData)
-        {
-            const auto& edge = *targetGraph.graph->getEdge(id);
-            endpoints.emplace_back(
-                targetGraph.nodeData.at(edge.getSourceNode()).name,
-                data.srcField,
-                targetGraph.nodeData.at(edge.getDestNode()).name,
-                data.dstField
-            );
-        }
-        std::ranges::sort(endpoints);
+        const auto& edge          = *graph->getEdge(id);
+        const auto  otherSourceId = other.getPassIndex(nodeData.at(edge.getSourceNode()).name);
+        const auto  otherTargetId = other.getPassIndex(nodeData.at(edge.getDestNode()).name);
+        if (other.getEdge(otherSourceId, data.srcField, otherTargetId, data.dstField) == kInvalidIndex)
+            return false;
+    }
 
-        return endpoints;
-    };
-
-    return edgeEndpoints(*this) == edgeEndpoints(other);
+    return true;
 }
 
 void RenderGraph::onResize(glm::uvec2 extent, rhi::Format format)
@@ -241,18 +216,14 @@ void RenderGraph::onResize(glm::uvec2 extent, rhi::Format format)
 
 void RenderGraph::compile(RenderContext* context)
 {
-    if (!needsCompilation())
-        return;
-
     exe.reset();
     exe       = RenderGraphCompiler::compile(*this, context, defaultResourceProps);
     recompile = false;
 }
 
-void RenderGraph::execute(RenderContext* context)
+void RenderGraph::execute(RenderContext* context, RenderPassRefreshFlags refreshFlags)
 {
-    compile(context);
-    exe->execute(context, passesDictionary, defaultResourceProps.dims);
+    exe->execute(context, refreshFlags, defaultResourceProps.dims);
 }
 
 void RenderGraph::setScene(GpuScene* nextScene)
@@ -279,10 +250,15 @@ void RenderGraph::onSceneUpdates(RenderContext* context, SceneUpdateFlags update
         node.pass->onSceneUpdates(context, updates);
 }
 
-void RenderGraph::renderUI(const PassEditorContext& context, Gui::Widgets& widgets, RenderPassOptions& options)
+void RenderGraph::renderUI(Gui::Widgets& widgets, RenderGraphConfiguration& configuration)
 {
+    if (widgets.resetHeader("Graph"))
+        configuration = {};
+
+    if (drawSettings)
+        drawSettings(widgets, configuration.parameters, name);
     if (exe)
-        exe->renderUI(context, widgets, options);
+        exe->renderUI(widgets, configuration.passes);
 }
 
 rhi::ComPtr<rhi::ITexture> RenderGraph::getOutputTexture(std::string_view outputName)

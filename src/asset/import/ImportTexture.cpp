@@ -4,7 +4,6 @@
 #include "asset/TextureAsset.h"
 #include "asset/TextureMip.h"
 #include "asset/import/ImportId.h"
-#include "core/Context.h"
 #include "core/Logger.h"
 
 #include <algorithm>
@@ -33,8 +32,8 @@ AssetImporter::saveTexture(TextureAsset asset, const std::filesystem::path& sour
         asset.mipLevels,
         bytes.size()
     );
-    asset.binary              = context().assetManager->writeTexture(asset, bytes);
-    const TextureAsset::ID id = context().assetManager->save<TextureAsset>(std::move(asset));
+    asset.binary              = AssetManager::get().writeTexture(asset, bytes);
+    const TextureAsset::ID id = AssetManager::get().save<TextureAsset>(std::move(asset));
     LOG_INFO("Texture '{}' saved", id.value);
     return id;
 }

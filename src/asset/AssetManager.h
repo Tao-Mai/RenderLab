@@ -1,5 +1,6 @@
 #pragma once
 
+#include "core/utils/NonCopyable.h"
 #include "asset/AssetTypes.h"
 #include "asset/BuiltinAssets.h"
 #include "asset/MeshGeometry.h"
@@ -15,13 +16,17 @@
 #include <utility>
 #include <vector>
 
-class AssetManager
+class AssetManager final : private NonCopyable
 {
 public:
-    AssetManager() = default;
-    ~AssetManager();
+    [[nodiscard]] static AssetManager& get()
+    {
+        static AssetManager instance;
 
-    void init(std::filesystem::path root);
+        return instance;
+    }
+
+    void init();
     void shutdown() noexcept;
 
     [[nodiscard]] const std::filesystem::path& rootPath() const { return root; }
@@ -39,7 +44,7 @@ public:
     }
 
     template <AssetType T>
-    [[nodiscard]] const T& get(const AssetID<T>& id) const
+    [[nodiscard]] const T& get(const AssetID<T>& id)
     {
         const T* found = find<T>(id);
         CHECK(found != nullptr, "asset not found: {}", id);
@@ -48,7 +53,7 @@ public:
     }
 
     template <AssetType T>
-    [[nodiscard]] const T* find(const AssetID<T>& id) const
+    [[nodiscard]] const T* find(const AssetID<T>& id)
     {
         if (id.empty())
             return nullptr;
@@ -64,7 +69,7 @@ public:
     }
 
     template <AssetType T>
-    [[nodiscard]] bool exists(const AssetID<T>& id) const
+    [[nodiscard]] bool exists(const AssetID<T>& id)
     {
         if (id.empty())
             return false;
@@ -81,7 +86,7 @@ public:
     }
 
     template <AssetType T>
-    [[nodiscard]] std::span<const typename T::ID> ids() const;
+    [[nodiscard]] std::span<const typename T::ID> ids();
 
     template <AssetType T>
     [[nodiscard]] uint64_t revision(const AssetID<T>& id) const
@@ -93,6 +98,9 @@ public:
     }
 
 private:
+    AssetManager() = default;
+    ~AssetManager() = default;
+
     template <AssetType T>
     struct AssetRevisions
     {
@@ -106,32 +114,32 @@ private:
     template <AssetType T>
     using AssetIdCache = std::optional<std::vector<typename T::ID>>;
 
-    AssetTypes::wrapTypes<AssetRevisions>       revisions;
-    uint64_t                                    nextRevision = 0;
-    std::filesystem::path                       root;
-    mutable AssetTypes::wrapTypes<AssetMap>     assets;
-    mutable AssetTypes::wrapTypes<AssetIdCache> cachedIds;
+    AssetTypes::wrapTypes<AssetRevisions> revisions;
+    uint64_t                              nextRevision = 0;
+    std::filesystem::path                 root;
+    AssetTypes::wrapTypes<AssetMap>       assets;
+    AssetTypes::wrapTypes<AssetIdCache>   cachedIds;
 
     void clear();
     [[nodiscard]] std::filesystem::path binaryPath(const std::filesystem::path& relative) const;
 
     template <AssetType T>
-    [[nodiscard]] bool assetFileExists(const AssetID<T>& id) const;
+    [[nodiscard]] bool assetFileExists(const AssetID<T>& id);
 
     template <AssetType T>
-    [[nodiscard]] const T* loadAsset(const AssetID<T>& id) const;
+    [[nodiscard]] const T* loadAsset(const AssetID<T>& id);
 
     template <AssetType T>
     typename T::ID saveAsset(std::unique_ptr<T> asset);
 
     template <AssetType T>
-    [[nodiscard]] AssetMap<T>& assetMap() const
+    [[nodiscard]] AssetMap<T>& assetMap()
     {
         return std::get<AssetMap<T>>(assets);
     }
 
     template <AssetType T>
-    [[nodiscard]] AssetIdCache<T>& idCache() const
+    [[nodiscard]] AssetIdCache<T>& idCache()
     {
         return std::get<AssetIdCache<T>>(cachedIds);
     }

@@ -19,7 +19,7 @@ public:
 
 private:
     static bool drawSettings(
-        Gui::Widgets& widgets, ToneMappingSettings& settings, const ToneMappingPass& pass, const PassEditorContext& context
+        Gui::Widgets& widgets, ToneMappingSettings& settings, const ToneMappingPass& pass
     );
 
     ToneMappingSettings parameters;

@@ -6,12 +6,12 @@
 #include "editor/Gui.h"
 #include "render/RenderContext.h"
 #include "render/graph/RenderPassReflection.h"
+#include "render/graph/RenderPassStandardFlags.h"
 #include "render/graph/ResourceCache.h"
 
 #include <cstdint>
 #include <functional>
 #include <initializer_list>
-#include <map>
 #include <memory>
 #include <optional>
 #include <span>
@@ -23,16 +23,14 @@ class RenderGraphCompiler;
 class RenderGraphExe;
 class GpuScene;
 enum class SceneUpdateFlags : uint32_t;
-struct PassEditorContext;
 class RenderPassOptions;
 
 class RenderData
 {
 public:
-    using Dictionary = std::map<std::string, uint32_t, std::less<>>;
-
-    [[nodiscard]] Dictionary& getDictionary() const { return dictionary; }
-    [[nodiscard]] glm::uvec2  getDefaultTextureDims() const { return defaultTexDims; }
+    [[nodiscard]] RenderPassRefreshFlags getRefreshFlags() const { return refreshFlags; }
+    void                                 addRefreshFlags(RenderPassRefreshFlags flags) const { refreshFlags |= flags; }
+    [[nodiscard]] glm::uvec2             getDefaultTextureDims() const { return defaultTexDims; }
 
     // Resources are owned by the graph.
     [[nodiscard]] rhi::IResource* getResource(std::string_view name) const;
@@ -44,16 +42,16 @@ private:
     RenderData(
         const ResourceCache::Ports& ports,
         ResourceCache&              resources,
-        Dictionary&                 dictionary,
+        RenderPassRefreshFlags&     refreshFlags,
         glm::uvec2                  defaultTexDims
     ) :
-        ports(ports), resources(resources), dictionary(dictionary), defaultTexDims(defaultTexDims)
+        ports(ports), resources(resources), refreshFlags(refreshFlags), defaultTexDims(defaultTexDims)
     {
     }
 
     const ResourceCache::Ports& ports;
     ResourceCache&              resources;
-    Dictionary&                 dictionary;
+    RenderPassRefreshFlags&     refreshFlags;
     glm::uvec2                  defaultTexDims;
 
     [[nodiscard]] std::optional<size_t> findSlot(std::string_view name) const;
@@ -66,9 +64,7 @@ public:
     {
         std::string_view key;
         void (*apply)(RenderPass&, const RenderPassOptions&) = nullptr;
-        void (*drawEditor)(
-            const RenderPass&, const PassEditorContext&, Gui::Widgets&, RenderPassOptions&
-        ) = nullptr;
+        void (*drawEditor)(const RenderPass&, Gui::Widgets&, RenderPassOptions&) = nullptr;
     };
 
     struct Description
@@ -92,7 +88,6 @@ public:
 
     [[nodiscard]] std::string_view       getType() const { return description.type; }
     [[nodiscard]] const SettingsBinding& getSettingsBinding() const { return description.settings; }
-    [[nodiscard]] uint32_t               getMaxFramesInFlight() const { return maxFramesInFlight; }
     [[nodiscard]] const std::string&     getName() const { return name; }
 
     [[nodiscard]] virtual RenderPassReflection reflect(const ResourceCache::DefaultProperties& defaults);
@@ -102,12 +97,8 @@ public:
     virtual void                               onSceneUpdates(RenderContext* context, SceneUpdateFlags updates) {}
 
 protected:
-    RenderPass(
-        rhi::ComPtr<rhi::IDevice> device,
-        Description               description,
-        uint32_t                  maxFramesInFlight = kMaxFramesInFlight
-    ) :
-        device(std::move(device)), description(description), maxFramesInFlight(maxFramesInFlight)
+    RenderPass(rhi::ComPtr<rhi::IDevice> device, Description description) :
+        device(std::move(device)), description(description)
     {
     }
 
@@ -126,5 +117,4 @@ protected:
 
 private:
     Description description;
-    uint32_t    maxFramesInFlight;
 };

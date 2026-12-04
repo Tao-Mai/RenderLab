@@ -6,7 +6,7 @@
 ## 使用
 
 在 Render Graph 中选择 **Image-space Control Variates**。配置位于
-`renderer.graphs.imageSpaceControlVariates.passes.controlVariates`，graph 的 `accumulate` 控制采样统计累积。
+`renderer.graphs.ImageSpaceControlVariates.passes.controlVariates`，该 Pass 的 `accumulate` 控制采样统计累积。
 该 pass 自己累积并重建，graph 不再对已重建图像做第二次时间平均。
 
 ```json

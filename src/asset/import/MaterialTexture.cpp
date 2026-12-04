@@ -1,4 +1,5 @@
 #include "asset/import/MaterialTexture.h"
+#include "asset/AssetManager.h"
 
 #include "asset/TextureMip.h"
 #include "asset/import/ImportId.h"
@@ -93,10 +94,9 @@ TextureImage loadTexture(const std::optional<TextureBinding>& binding, glm::vec4
     if (!binding)
         return {.uniformValue = uniformValue};
 
-    const auto& assets = *context().assetManager;
-    const auto& asset  = assets.get(binding->textureID);
+    const auto& asset  = AssetManager::get().get(binding->textureID);
     CHECK(asset.layout == ImageLayout::Image2D, "material texture must be 2D: {}", asset.id);
-    auto         bytes = assets.readTexture(asset);
+    auto         bytes = AssetManager::get().readTexture(asset);
     TextureImage result{
         asset.width,
         asset.height,
@@ -166,9 +166,9 @@ TextureBinding saveTexture(const TextureImage& image, const std::string& name, c
     const auto pixelBytes = std::as_bytes(std::span{pixels});
     const auto bytes =
         texture_mip::generateChain(asset, {reinterpret_cast<const uint8_t*>(pixelBytes.data()), pixelBytes.size()});
-    asset.binary = context().assetManager->writeTexture(asset, bytes);
+    asset.binary = AssetManager::get().writeTexture(asset, bytes);
 
-    return {context().assetManager->save(std::move(asset)), sampler};
+    return {AssetManager::get().save(std::move(asset)), sampler};
 }
 
 SamplerAsset::ID sharedSampler(std::initializer_list<std::optional<TextureBinding>> textures)

@@ -13,6 +13,11 @@ double Timer::restartMilliseconds() noexcept
     const auto   now     = Clock::now();
     const double elapsed = std::chrono::duration<double, std::milli>(now - started).count();
     started              = now;
-    
+
     return elapsed;
+}
+
+float Timer::restartSeconds() noexcept
+{
+    return static_cast<float>(restartMilliseconds() / 1000.0);
 }

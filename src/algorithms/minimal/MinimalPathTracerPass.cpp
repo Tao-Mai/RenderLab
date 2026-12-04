@@ -41,7 +41,7 @@ MinimalPathTracerPass::MinimalPathTracerPass(rhi::ComPtr<rhi::IDevice> device) :
 }
 
 bool MinimalPathTracerPass::drawSettings(
-    Gui::Widgets& widgets, MinimalPathTracerSettings& editedSettings, const MinimalPathTracerPass&, const PassEditorContext&
+    Gui::Widgets& widgets, MinimalPathTracerSettings& editedSettings, const MinimalPathTracerPass&
 )
 {
     constexpr uint32_t kMaxBouncesInEditor = 20;

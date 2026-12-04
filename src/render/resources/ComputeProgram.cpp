@@ -11,25 +11,6 @@ ComputeProgram::ComputeProgram(rhi::IDevice& device, Desc desc, ShaderDefines de
 {
 }
 
-void ComputeProgram::addDefine(std::string_view name, std::string_view value)
-{
-    const auto entry = defines.find(name);
-    if (entry == defines.end())
-        defines.emplace(name, value);
-    else if (entry->second != value)
-        entry->second = value;
-    else
-        return;
-
-    linkRequired = true;
-}
-
-void ComputeProgram::addDefines(const ShaderDefines& nextDefines)
-{
-    for (const auto& [name, value] : nextDefines)
-        addDefine(name, value);
-}
-
 rhi::IComputePipeline* ComputeProgram::getPipeline(ShaderManager& shaders)
 {
     if (linkRequired)
@@ -47,24 +28,19 @@ rhi::IComputePipeline* ComputeProgram::getPipeline(ShaderManager& shaders)
     return activePipeline.get();
 }
 
-rhi::IComputePassEncoder* ComputeProgram::beginDispatch(
-    RenderContext&               context,
-    GpuScene*                    scene,
-    rhi::IAccelerationStructure* tlas,
-    rhi::IComputePipeline*&      outPipeline,
-    rhi::IShaderObject*&         outObject
+ComputeProgram::DispatchPass ComputeProgram::beginDispatch(
+    RenderContext& context, GpuScene* scene, rhi::IAccelerationStructure* tlas
 )
 {
-    outPipeline = getPipeline(*context.shaderManager);
-
-    auto* pass = context.commands->beginComputePass();
+    auto* pipeline = getPipeline(*context.shaderManager);
+    auto* pass     = context.commands->beginComputePass();
     CHECK(pass);
 
-    outObject = pass->bindPipeline(outPipeline);
-    CHECK(outObject);
+    auto* object = pass->bindPipeline(pipeline);
+    CHECK(object);
 
     if (scene)
-        scene->bindSceneData(*outObject, tlas);
+        scene->bindSceneData(*object, tlas);
 
-    return pass;
+    return {pass, pipeline, object};
 }

@@ -11,7 +11,8 @@ struct PssMltSettings
     static constexpr uint32_t kMaxBootstrapSamples  = 1048576;
     static constexpr uint32_t kMaxMutationsPerFrame = 256;
 
-    uint32_t maxBounces           = 8;     // Indirect bounces, as in MinimalPathTracer.
+    bool     accumulate           = true;
+    uint32_t maxBounces           = 8;  // Indirect bounces, as in MinimalPathTracer.
     uint32_t chainCount           = 4096;
     uint32_t bootstrapSamples     = 65536;
     uint32_t mutationsPerFrame    = 16;

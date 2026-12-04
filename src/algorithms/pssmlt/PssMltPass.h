@@ -9,7 +9,7 @@ class PssMltPass final : public RenderPass
 public:
     static constexpr std::string_view kType = "PrimarySampleSpaceMLT";
 
-    explicit PssMltPass(rhi::ComPtr<rhi::IDevice> device, bool accumulate);
+    explicit PssMltPass(rhi::ComPtr<rhi::IDevice> device);
     RenderPassReflection reflect(const ResourceCache::DefaultProperties& defaults) override;
     void                 compile(RenderContext* context, const CompileData& compileData) override;
     void                 setScene(GpuScene* nextScene) override;
@@ -18,7 +18,7 @@ public:
 
 private:
     static bool drawSettings(
-        Gui::Widgets& widgets, PssMltSettings& edited, const PssMltPass& pass, const PassEditorContext& context
+        Gui::Widgets& widgets, PssMltSettings& edited, const PssMltPass& pass
     );
     void onSettingsChanged(const PssMltSettings& previous);
     void bindSampling(ShaderBinder& var, const RenderData& data) const;
@@ -32,6 +32,5 @@ private:
     ComputeProgram normalizeProgram;
     ComputeProgram resolveProgram;
     uint32_t       frameIndex     = 0;
-    bool           accumulate;
     bool           optionsChanged = false;
 };
