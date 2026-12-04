@@ -1,0 +1,2 @@
+# pymikktspace 0.3.0 uses the Cython 0.29 callback ABI.
+Cython<3

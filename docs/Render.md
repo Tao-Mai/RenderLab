@@ -4,19 +4,19 @@
 
 渲染模块接收场景快照和编辑器输入。C++ 代码创建 Pass 并连接资源端口，Renderer 准备 GPU 数据并交由 RenderGraph 调度。
 
-`RenderLabCore` 统一编译 GPU 资源、RenderGraph、公共 Pass 和算法，由根目录 `CMakeLists.txt` 管理。公共渲染代码位于 [src/render](../src/render/)，算法的 Graph、Pass、参数与 Slang 源码集中在 [src/algorithms](../src/algorithms/) 对应目录。
-MinimalPathTracerPass 渲染场景，内置渲染图将其 HDR 颜色接入后处理。Renderer 将渲染图的首个输出绘制到整个主窗口，编辑器在场景上叠加 UI。 [路径追踪](../src/algorithms/minimal/README.md) · [算法注册](../src/algorithms/AlgorithmRegistry.cpp)
+`RenderLabCore` 统一编译 GPU 资源、RenderGraph、公共 Pass 和算法，由根目录 `CMakeLists.txt` 管理。公共渲染代码位于 [csrc/render](../csrc/render/)，算法的 Graph、Pass、参数与 Slang 源码集中在 [csrc/algorithms](../csrc/algorithms/) 对应目录。
+MinimalPathTracerPass 渲染场景，内置渲染图将其 HDR 颜色接入后处理。Renderer 将渲染图的首个输出绘制到整个主窗口，编辑器在场景上叠加 UI。 [路径追踪](../csrc/algorithms/minimal/README.md) · [算法注册](../csrc/algorithms/AlgorithmRegistry.cpp)
 
-Renderer 每帧提交 Scene。GpuScene 比较场景对象和资产版本，按子网格更新 GPU 实例和材质绑定。网格与子网格范围对应的 BLAS 可复用，实例几何或变换变化时重建 TLAS。相机、光源和材质数据通过具名绑定传给 Slang。 [场景更新](../src/render/GpuScene.cpp)
+Renderer 每帧提交 Scene。GpuScene 比较场景对象和资产版本，按子网格更新 GPU 实例和材质绑定。网格与子网格范围对应的 BLAS 可复用，实例几何或变换变化时重建 TLAS。相机、光源和材质数据通过具名绑定传给 Slang。 [场景更新](../csrc/render/GpuScene.cpp)
 
 ## 帧与资源
 
 下述曝光流程对应 `Post process = RenderLab`；`Falcor` 选项使用独立的 [Falcor 后处理](PostProcess.md)。
 
 
-[ExposurePass](../src/render/impl/postprocess/ExposurePass/ExposurePass.h) 在 Bloom 之前读取场景 HDR 颜色。自动模式每隔两个像素测光，将线性 HDR 亮度映射到 256 档对数直方图，按配置裁掉两端百分位后计算代表亮度，并换算为目标 EV100。目标值限制在 EV 范围内，依据帧时间和明暗适应速度进行指数平滑；首次有效测光、切换场景和图重建时直接初始化。全黑画面保留已有曝光，等待首次有效测光。手动模式直接使用配置值。
+[ExposurePass](../csrc/render/impl/postprocess/ExposurePass/ExposurePass.h) 在 Bloom 之前读取场景 HDR 颜色。自动模式每隔两个像素测光，将线性 HDR 亮度映射到 256 档对数直方图，按配置裁掉两端百分位后计算代表亮度，并换算为目标 EV100。目标值限制在 EV 范围内，依据帧时间和明暗适应速度进行指数平滑；首次有效测光、切换场景和图重建时直接初始化。全黑画面保留已有曝光，等待首次有效测光。手动模式直接使用配置值。
 
-曝光状态保存在 GPU 缓冲中，由 ToneMappingPass 直接读取并作用于线性 HDR 结果。两个 Pass 共用 [ExposureState](../src/render/impl/postprocess/exposure_state.slang) 的布局。曝光补偿同时适用于两种模式，曝光调整保留离线光照累计。
+曝光状态保存在 GPU 缓冲中，由 ToneMappingPass 直接读取并作用于线性 HDR 结果。两个 Pass 共用 [ExposureState](../shaders/postprocess/exposure_state.slang) 的布局。曝光补偿同时适用于两种模式，曝光调整保留离线光照累计。
 
 - Renderer 允许最多两帧在途，复用帧槽位前等待该槽位上一次提交的 Fence。
 - GpuResources 保留图像、缓冲的稳定 handle、容量与历史版本，Pass 通过 getImage / getBuffer 访问。
@@ -29,7 +29,7 @@ Renderer 每帧提交 Scene。GpuScene 比较场景对象和资产版本，按�
 
 参考 Falcor `d3739467a97c6e4ef0f0d42f8e8e722a5a97f658` 的
 `Source/RenderPasses/GBuffer/VBuffer/VBufferRT.slang` 和 `Utils/Math/MathHelpers.slang::calcMotionVector`，
-[VBufferPass](../src/render/impl/passes/vbuffer/VBufferPass.cpp) 按相机近远裁剪面追踪主射线，由 closest-hit 和 miss 直接写入
+[VBufferPass](../csrc/render/impl/passes/vbuffer/VBufferPass.cpp) 按相机近远裁剪面追踪主射线，由 closest-hit 和 miss 直接写入
 `vbuffer.hit` 和 `vbuffer.mvec`。运动矢量格式为 `RG32Float`，分辨率与 `vbuffer.hit` 相同。
 向量为 **上一帧 UV − 当前帧 UV**，使用左上角原点、X 向右、Y 向下的归一化 UV；不是像素单位。
 
@@ -64,13 +64,13 @@ int2 previousPixel = int2(floor(previousUv * float2(frameDim)));
 
 | 位置 | 内容 |
 | --- | --- |
-| [Renderer.cpp](../src/render/Renderer.cpp) | 图重建、全局帧准备和提交 |
-| [AlgorithmRegistry.cpp](../src/algorithms/AlgorithmRegistry.cpp) | 算法渲染图注册与路径追踪后处理连接 |
-| [graph/](../src/render/graph/) | RenderGraph、Pass 注册与最终出口 |
-| [algorithms/](../src/algorithms/) | 按算法组织的 Graph、Pass、参数、Shader 与实现报告 |
-| [algorithms/shared/](../src/algorithms/shared/) | 算法共用的组图函数与 Slang 辅助函数 |
-| [impl/passes/](../src/render/impl/passes/) | VBuffer、累积与 Debug 等公共 Pass |
-| [impl/postprocess/](../src/render/impl/postprocess/) | 曝光、Bloom 和色调映射 |
-| [SceneAccelerationStructures.cpp](../src/render/resources/SceneAccelerationStructures.cpp) | 场景 BLAS / TLAS 的构建与缓存 |
-| [resources/](../src/render/resources/) | GPU 资源、缓存、材质表与 Shader 管理 |
-| [RhiUtils.h](../src/render/RhiUtils.h) | RHI 调用检查和缓冲区扩容 |
+| [Renderer.cpp](../csrc/render/Renderer.cpp) | 图重建、全局帧准备和提交 |
+| [AlgorithmRegistry.cpp](../csrc/algorithms/AlgorithmRegistry.cpp) | 算法渲染图注册与路径追踪后处理连接 |
+| [graph/](../csrc/render/graph/) | RenderGraph、Pass 注册与最终出口 |
+| [algorithms/](../csrc/algorithms/) | 按算法组织的 Graph、Pass、参数、Shader 与实现报告 |
+| [algorithms/shared/](../csrc/algorithms/shared/) | 算法共用的组图函数与 Slang 辅助函数 |
+| [impl/passes/](../csrc/render/impl/passes/) | VBuffer、累积与 Debug 等公共 Pass |
+| [impl/postprocess/](../csrc/render/impl/postprocess/) | 曝光、Bloom 和色调映射 |
+| [SceneAccelerationStructures.cpp](../csrc/render/resources/SceneAccelerationStructures.cpp) | 场景 BLAS / TLAS 的构建与缓存 |
+| [resources/](../csrc/render/resources/) | GPU 资源、缓存、材质表与 Shader 管理 |
+| [RhiUtils.h](../csrc/render/RhiUtils.h) | RHI 调用检查和缓冲区扩容 |

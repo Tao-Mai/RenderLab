@@ -3,8 +3,8 @@
 
 #include "Rendering/Lights/EmissiveUniformSampler.slang"
 #include "Utils/Color/ColorHelpers.slang"
-#include "algorithms/shared/shaders/path_tracing_rt.slang"
-#include "algorithms/shared/shaders/path_tracer_lighting.slang"
+#include "algorithms/shared/path_tracing_rt.slang"
+#include "algorithms/shared/path_tracer_lighting.slang"
 #include "algorithms/restir/surface_reuse.slang"
 
 enum class PathEndpoint : uint { Nee, BsdfHit };

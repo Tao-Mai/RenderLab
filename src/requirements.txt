@@ -1,0 +1,10 @@
+slangpy==0.43.1
+imgui-bundle==1.5.2
+pydantic==2.14.4
+assimp-py==1.1.0
+pyufbx==0.0.7
+pygltflib==1.16.5
+plyfile==1.1.5
+pymikktspace==0.3.0
+OpenEXR==3.5.2
+Pillow==12.3.0

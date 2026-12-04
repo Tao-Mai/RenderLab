@@ -1,13 +1,9 @@
 {
     "assets": "../assets",
     "scene": {
-        "initialScene": {
-            "value": "cornell_box"
-        },
+        "initialScene": "cornell_box",
         "layerSelections": {
-            "sponza": {
-                "value": "sponza_500"
-            }
+            "sponza": "sponza_500"
         }
     },
     "editor": {
@@ -37,7 +33,7 @@
         }
     },
     "renderer": {
-        "graph": "Minimal",
+        "graph": "Restir",
         "graphs": {
             "Bdpt": {
                 "parameters": {
@@ -270,7 +266,7 @@
             },
             "Minimal": {
                 "parameters": {
-                    "accumulate": true,
+                    "accumulate": false,
                     "display": {
                         "hdr": true,
                         "postProcess": "Falcor",
@@ -328,7 +324,7 @@
                         }
                     },
                     "pathTracer": {
-                        "maxBounces": 8
+                        "maxBounces": 1
                     }
                 }
             },

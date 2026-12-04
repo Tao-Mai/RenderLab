@@ -40,15 +40,15 @@ Editor 负责相机输入和面板布局，Renderer 负责队列提交与呈现�
 - reflect-cpp 从聚合类型获取字段描述，多态数据使用“类型名 → 数据”。
 - 资产使用类型化 ID 引用，网格几何与纹理像素独立持久化。
 - MaterialTable 按材质资产 ID 维护当前场景内的稳定索引，并用当前帧的 encoder 录制 GPU 数据上传。切换场景时重建材质表和关联的绘制、发光面数据，旧场景的纹理不再占用当前场景的索引容量；已提交的命令保留其缓冲区和不可变纹理绑定。
-- 场景保存相机和环境图。ConfigManager 在引擎启停时读写资源路径、初始场景、编辑器和渲染设置。 [配置结构](../src/core/Config.h)
+- 场景保存相机和环境图。ConfigManager 在引擎启停时读写资源路径、初始场景、编辑器和渲染设置。 [配置结构](../csrc/core/Config.h)
 
 详见 [场景模块](Scene.md) 与 [资产模块](Asset.md)。
 
 ### 反射与 JSON
 
-reflect-cpp 直接获取聚合结构体的字段与枚举名称。路径追踪的常量缓冲在 Slang 中声明，C++ 通过 `ShaderBinder` 按字段上传设置与采样序号。 [路径追踪](../src/algorithms/minimal/MinimalPathTracerPass.cpp)
+reflect-cpp 直接获取聚合结构体的字段与枚举名称。路径追踪的常量缓冲在 Slang 中声明，C++ 通过 `ShaderBinder` 按字段上传设置与采样序号。 [路径追踪](../csrc/algorithms/minimal/MinimalPathTracerPass.cpp)
 
-配置、资产和 Shader 缓存通过头文件里的通用模板调用 `rfl::json`。持久化结构只包含需要保存的数据，JSON 异常由模板捕获。 [JSON 读写](../src/core/Json.h)
+配置、资产和 Shader 缓存通过头文件里的通用模板调用 `rfl::json`。持久化结构只包含需要保存的数据，JSON 异常由模板捕获。 [JSON 读写](../csrc/core/Json.h)
 
 ## 渲染与资源
 
@@ -72,6 +72,6 @@ reflect-cpp 直接获取聚合结构体的字段与枚举名称。路径追踪�
 - EditorBackend 负责 ImGui 的 GLFW 接入与 slang-rhi 绘制。预览面板提供场景切换、只读列表和渲染设置。
 - UI 在后处理之后叠加到场景输出。
 
-算法按照归属集中在 `src/algorithms/<算法名>/`，同一目录保存 Graph、Pass、参数、Slang shader 和实现报告。`src/algorithms/shared/` 保存共用的组图函数与 Slang 辅助函数。通用 RenderGraph、GPU 资源和公共 Pass 位于 `src/render/`。
+算法按照归属集中在 `csrc/algorithms/<算法名>/`，同一目录保存 Graph、Pass、参数、Slang shader 和实现报告。`csrc/algorithms/shared/` 保存共用的组图函数与 Slang 辅助函数。通用 RenderGraph、GPU 资源和公共 Pass 位于 `csrc/render/`。
 
-新增算法时，在算法目录声明资源端口、设置和 `shaders/`，并在 `AlgorithmRegistry` 登记组图入口。C++ 源文件统一登记到根目录 `CMakeLists.txt` 的算法列表，编译到 `RenderLabCore`；Slang 文件由公共 Shader 构建步骤收集。 [算法注册](../src/algorithms/AlgorithmRegistry.cpp)
+新增算法时，在算法目录声明资源端口、设置和 `shaders/`，并在 `AlgorithmRegistry` 登记组图入口。C++ 源文件统一登记到根目录 `CMakeLists.txt` 的算法列表，编译到 `RenderLabCore`；Slang 文件由公共 Shader 构建步骤收集。 [算法注册](../csrc/algorithms/AlgorithmRegistry.cpp)

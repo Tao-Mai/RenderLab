@@ -5,7 +5,7 @@
 #include "Rendering/Lights/EnvMapSampler.slang"
 #include "Rendering/Lights/LightHelpers.slang"
 #include "Utils/Color/ColorHelpers.slang"
-#include "algorithms/shared/shaders/path_tracing_rt.slang"
+#include "algorithms/shared/path_tracing_rt.slang"
 #include "algorithms/restir/surface_reuse.slang"
 
 enum class LightGroup : uint

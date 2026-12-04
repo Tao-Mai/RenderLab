@@ -1,19 +1,11 @@
-# CMake and Ninja
-build
-cmake-build-*/
-CMakeCache.txt
-CMakeFiles/
-cmake_install.cmake
-compile_commands.json
-build.ninja
-
 .vscode
 .cache
 .idea
+.cursor
 assets/**
 resource/*
-.cursor
 /test/
+tmp/
 
 # Personal TODO / note documents stay local.
 *[Tt][Oo][Dd][Oo]*.[Mm][Dd]
@@ -30,6 +22,3 @@ __pycache__/
 # Windows Explorer
 Thumbs.db
 [Dd]esktop.ini
-
-external/
-tmp/

@@ -43,10 +43,10 @@
 - BC5 法线贴图保存 X、Y 两个分量，材质求值从这两个分量重建正半球的 Z。
 - 环境图导入生成辐照度与 GGX 预过滤结果，可异步准备并取消。
 
-资产 JSON 通过 reflect-cpp 按 C++ 字段名读写。场景的 `environmentMap` 和 `defaultLayer` 可以省略。其他资产的持久化字段均须存在，空的 `std::optional` 保存为 `null`。 [JSON 读写](../src/core/Json.h)
+资产 JSON 通过 reflect-cpp 按 C++ 字段名读写。场景的 `environmentMap` 和 `defaultLayer` 可以省略。其他资产的持久化字段均须存在，空的 `std::optional` 保存为 `null`。 [JSON 读写](../csrc/core/Json.h)
 
 ## 内置资源
 
-内置纹理通过类型化资产 ID 获取，像素数据直接定义在代码中。 [内置纹理](../src/asset/builtin/BuiltinTexture.cpp)
+内置纹理通过类型化资产 ID 获取，像素数据直接定义在代码中。 [内置纹理](../csrc/asset/builtin/BuiltinTexture.cpp)
 
-实现入口包括资产查询、导入以及内置资源。 [AssetManager](../src/asset/AssetManager.h) · [AssetImporter](../src/asset/AssetImporter.h) · [BuiltinAssets](../src/asset/BuiltinAssets.h)
+实现入口包括资产查询、导入以及内置资源。 [AssetManager](../csrc/asset/AssetManager.h) · [AssetImporter](../csrc/asset/AssetImporter.h) · [BuiltinAssets](../csrc/asset/BuiltinAssets.h)

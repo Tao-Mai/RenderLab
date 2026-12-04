@@ -42,7 +42,7 @@ void raygenMain()
     const float                    depth = mul(gScene.camera.data.viewProjMat, float4(sd.posW, 1.f)).w;
     float3                         radiance = mi.getProperties(sd).emission;
 
-    // 第一遍：自身加空间邻居。缓存通过表面匹配的像素，第二遍使用完全相同的一批来源。
+    // 第一遍：自身加空间邻居。缓存通过表面匹配的像素，第二遍使用完全相同的一批来源�?
     uint2             sourcePixels[kSpatialSampleCount + 1];
     uint              sourceCount = 0;
     float             allWeight = 0.f;
@@ -78,7 +78,7 @@ void raygenMain()
         const Reservoir source = temporalReservoirs[sourceIndex];
         sourcePixels[sourceCount++] = sourcePixel;
 
-        // 零权重来源也保留 M，并参与第二遍的 support 检查。
+        // 零权重来源也保留 M，并参与第二遍的 support 检查�?
         merged.M += source.M;
         if (source.UCW <= 0.f)
             continue;
@@ -109,7 +109,7 @@ void raygenMain()
         return;
     }
 
-    // 第二遍：自身 target 已非零，只追踪一次可见性，并缓存给 final 使用。
+    // 第二遍：自身 target 已非零，只追踪一次可见性，并缓存给 final 使用�?
     const float3 shadowNormal = dot(sd.faceN, selectedSample.direction) >= 0.f ? sd.faceN : -sd.faceN;
     const float3 shadowOrigin = computeRayOrigin(sd.posW, shadowNormal);
     const bool   visibleAtCurrent = traceShadowRay(shadowOrigin, selectedSample.direction, selectedSample.distance);
@@ -138,14 +138,14 @@ void raygenMain()
             visibleM += temporalReservoirs[sourceIndex].M;
     }
 
-    // M 保留全部来源的样本数；UCW 仅用 target 非零且可见该样本的来源 M 归一化。
+    // M 保留全部来源的样本数；UCW 仅用 target 非零且可见该样本的来�?M 归一化�?
     merged.UCW = allWeight / merged.target / visibleM;
 
-    // 与 local 一致：spatial 合并后本像素不可见则清零 UCW、保留 M；后续复用按来源表面的 support 归一化。
+    // �?local 一致：spatial 合并后本像素不可见则清零 UCW、保�?M；后续复用按来源表面�?support 归一化�?
     if (!visibleAtCurrent)
         merged.UCW = 0.f;
 
-    // Final：复用本像素缓存的可见性和贡献，UCW 已归一化，不再除以 M 或 target。
+    // Final：复用本像素缓存的可见性和贡献，UCW 已归一化，不再除以 M �?target�?
     if (visibleAtCurrent)
         radiance += selectedContribution * merged.UCW;
 

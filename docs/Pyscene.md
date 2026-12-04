@@ -26,7 +26,7 @@
 `nestedPriority`、`volumeAbsorption` 以及 PBRT 的体介质会记录明确警告：当前渲染器没有嵌套介质和体传输，相关玻璃效果只应用可支持的表面参数。
 
 构建需要 Python 3.10+ 的解释器和嵌入开发库。CMake 通过 `find_package(Python3 ... Development.Embed)` 获取依赖，
-将 `falcor.py` 部署至构建目录的 `python/`，在 Windows 复制 Python DLL。运行时使用配置时选定的 Python 标准库。
+将 [falcor.py](../src/falcor.py) 部署至构建目录的 `python/`，在 Windows 复制 Python DLL。运行时使用配置时选定的 Python 标准库。
 
 ## RTPM 原始资产
 

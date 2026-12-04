@@ -4,7 +4,7 @@
 
 ## 资产与纹理槽
 
-[StandardMaterial](../src/asset/StandardMaterial.h) 保存在 `assets/Material/`，子网格通过 `StandardMaterial::ID` 引用。所有持久化字段必须存在；未绑定的纹理槽写为 `null`。旧材质结构不再参与读取。
+[StandardMaterial](../csrc/asset/StandardMaterial.h) 保存在 `assets/Material/`，子网格通过 `StandardMaterial::ID` 引用。所有持久化字段必须存在；未绑定的纹理槽写为 `null`。旧材质结构不再参与读取。
 
 | 字段 | 含义 |
 | --- | --- |
@@ -22,17 +22,17 @@
 
 五个纹理槽为 `baseColorTexture`、`specularTexture`、`emissiveTexture`、`normalTexture`、`transmissionTexture`。与 Falcor 一样，绑定的纹理替代对应常量，发光纹理的结果仍乘 `emissiveFactor`。Shader 以显式 LOD 采样，BC5 法线贴图重建 Z。CPU/GPU 共用的参数编码通过 Slang property 具名访问。
 
-[材质表](../src/render/resources/MaterialTable.cpp)只上传已校验的 StandardMaterial 数据并分配纹理、采样器索引。[GPU 布局](../src/render/resources/StandardMaterialData.h)与[Shader 布局](../src/render/impl/Scene/Material/StandardMaterialData.slang)保持一致。
+[材质表](../csrc/render/resources/MaterialTable.cpp)只上传已校验的 StandardMaterial 数据并分配纹理、采样器索引。[GPU 布局](../csrc/render/resources/StandardMaterialData.h)与[Shader 布局](../shaders/Scene/Material/StandardMaterialData.slang)保持一致。
 
 ## 表面求值与散射
 
-[StandardMaterial](../src/render/impl/Rendering/Materials/StandardMaterial.slang)采样纹理并构造实例。MR 使用 `diffuse = baseColor × (1−metallic)`、`specular = lerp(F0, baseColor, metallic)`，其中 `F0 = ((ior−1)/(ior+1))²`。SG 直接使用 diffuse、specular 和 `roughness = 1−glossiness`，金属度按 Falcor 的 `getMetallic()` 估计。两种模型都不预先扣除旧 glTF BRDF 的 Fresnel 能量。
+[StandardMaterial](../shaders/Rendering/Materials/StandardMaterial.slang)采样纹理并构造实例。MR 使用 `diffuse = baseColor × (1−metallic)`、`specular = lerp(F0, baseColor, metallic)`，其中 `F0 = ((ior−1)/(ior+1))²`。SG 直接使用 diffuse、specular 和 `roughness = 1−glossiness`，金属度按 Falcor 的 `getMetallic()` 估计。两种模型都不预先扣除旧 glTF BRDF 的 Fresnel 能量。
 
-[StandardBSDF](../src/render/impl/Rendering/Materials/BSDFs/StandardBSDF.slang)包含漫反射、漫透射、GGX 反射、GGX 透射及理想反射、理想透射六个瓣。`alpha = roughness²`；当 `alpha < 0.0064`，镜面瓣切换为 delta。粗糙度为零时不会钳制成有限宽高光。
+[StandardBSDF](../shaders/Rendering/Materials/BSDFs/StandardBSDF.slang)包含漫反射、漫透射、GGX 反射、GGX 透射及理想反射、理想透射六个瓣。`alpha = roughness²`；当 `alpha < 0.0064`，镜面瓣切换为 delta。粗糙度为零时不会钳制成有限宽高光。
 
 `eval()` 包含出射方向的余弦。采样遵循 Falcor 的瓣权重与选中瓣吞吐量，另返回完整连续混合 PDF；delta 事件通过显式标记继续传播，并以权重 1 处理发光命中 MIS。透射采用精确介电 Fresnel、Snell 折射、全反射和辐射传输的 eta² 权重。当前交界面外侧折射率为 1，不维护嵌套介质栈，也不积分体散射或体吸收。
 
-[StandardMaterialInstance](../src/render/impl/Rendering/Materials/StandardMaterialInstance.slang)负责世界空间与局部着色坐标变换。Surface 检查几何侧与着色侧的一致性，并将透射射线起点偏移到表面另一侧。Minimal 和 ReSTIR 共用这套材质求值。
+[StandardMaterialInstance](../shaders/Rendering/Materials/StandardMaterialInstance.slang)负责世界空间与局部着色坐标变换。Surface 检查几何侧与着色侧的一致性，并将透射射线起点偏移到表面另一侧。Minimal 和 ReSTIR 共用这套材质求值。
 
 ## 导入
 
