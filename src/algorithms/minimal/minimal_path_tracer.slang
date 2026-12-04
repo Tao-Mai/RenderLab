@@ -25,7 +25,7 @@ float3 tracePath(RayDesc ray, HitInfo hit, inout SampleGenerator state)
     bool        previousUpper   = true;
     float       previousBrdfPdf = 0.0;
 
-    // Falcor �?maxBounces 只统计间接反弹，主表面的直接光还需要一�?BSDF 散射�?
+    // Falcor 的 maxBounces 只统计间接反弹，主表面的直接光还需要一次 BSDF 散射。
     const uint maxScatterBounces = uniforms.maxBounces + 1u;
 
     for (uint bounce = 0; bounce <= maxScatterBounces; ++bounce)
@@ -51,7 +51,7 @@ float3 tracePath(RayDesc ray, HitInfo hit, inout SampleGenerator state)
                 ray, hit, sd, previousBrdfPdf);
         radiance += throughput * props.emission * emissionWeight;
 
-        // 最后一次命中只接收 emission，与上一顶点�?NEE �?MIS，不再继续散射�?
+        // 最后一次命中只接收 emission，与上一顶点的 NEE 做 MIS，不再继续散射。
         if (bounce == maxScatterBounces)
             break;
 

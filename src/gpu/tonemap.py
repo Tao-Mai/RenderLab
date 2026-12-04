@@ -1,13 +1,13 @@
-import slangpy as spy
+from pathlib import Path
 
-from common import kShaderRoot
+import slangpy as spy
 
 
 class ToneMapPass:
     def __init__(self, device: spy.Device):
         self.device = device
         self.kernel = device.create_compute_kernel(
-            device.load_program(str(kShaderRoot / "postprocess/tone_map.slang"), ["main"])
+            device.load_program(str(Path(__file__).with_name("tone_map.slang")), ["main"])
         )
         self.output: spy.Texture | None = None
 

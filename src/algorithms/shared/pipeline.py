@@ -7,13 +7,15 @@ import slangpy as spy
 from pydantic import BaseModel
 
 from algorithms.settings import Options, SampleOutputSettings
-from common import kShaderIncludes, kShaderRoot, kSourceRoot
+from common import kShaderIncludes, kSourceRoot
 from gpu import GpuProfiler, GpuScene, RayPass, ToneMapPass
 from scene import AssetStore, Camera, SceneAssets
 
 
 kU32Mask = 0xFFFFFFFF
-kVBufferShader = kShaderRoot / "passes/vbuffer/vbuffer.slang"
+kSharedDir = Path(__file__).parent
+kVBufferShader = kSharedDir / "vbuffer.slang"
+kAccumulateShader = kSharedDir / "accumulate.slang"
 kAlgorithms: dict[str, type["AlgorithmPipeline"]] = {}
 
 
@@ -113,9 +115,7 @@ class AlgorithmPipeline:
         self.toneMap = ToneMapPass(device)
         self.accumulator = (
             device.create_compute_kernel(
-                device.load_program(
-                    str(kShaderRoot / "passes/accumulate/accumulate.slang"), ["computeMain"]
-                )
+                device.load_program(str(kAccumulateShader), ["computeMain"])
             )
             if isinstance(settings.parameters, SampleOutputSettings)
             else None

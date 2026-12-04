@@ -72,7 +72,7 @@ Reservoir evalDL<MaterialInstance : IMaterialInstance>(const ShadingData sd, con
         if (!any(contribution > 0.f))
             continue;
 
-        // 添加到蓄水池，并筛�?
+        // 添加到蓄水池，并筛选
         const float target = luminance(contribution);
         const float weight = target * invSourcePdf;
         local.UCW += weight;
@@ -87,7 +87,7 @@ Reservoir evalDL<MaterialInstance : IMaterialInstance>(const ShadingData sd, con
         }
     }
 
-    // 每个着色点为时空复用提供一个初始估计，即使该估计的权重为零�?
+    // 每个着色点为时空复用提供一个初始估计，即使该估计的权重为零。
     local.M = 1u;
     if (local.Light.group == LightGroup::None)
         return local;
@@ -96,8 +96,8 @@ Reservoir evalDL<MaterialInstance : IMaterialInstance>(const ShadingData sd, con
 
     const float3 shadowOrigin = computeRayOrigin(sd.posW, dot(sd.faceN, direction) >= 0.f ? sd.faceN : -sd.faceN);
 
-    // 不可见则将整个蓄水池权重都设�?，后续无法再选中，support不同会有�?
-    // 避免不可见样本一直传�?
+    // 不可见则将整个蓄水池权重都设为0，后续无法再选中，support不同会有偏
+    // 避免不可见样本一直传播
     if (!traceShadowRay(shadowOrigin, direction, distance))
     {
         local.UCW = 0.0;
@@ -124,13 +124,13 @@ void raygenMain()
         return;
     }
 
-    // 当前表面与初始候选�?
+    // 当前表面与初始候选。
     const RayDesc                  ray = gScene.camera.computeRayPinhole(pixel, frameDim).toRayDesc();
     const ShadingData              sd = loadShadingData(hit, ray.Origin, ray.Direction);
     const StandardMaterialInstance mi = gScene.materials.getMaterialInstance(sd);
     const Reservoir                local = evalDL(sd, mi, state);
 
-    // 匹配历史表面，截断历史样本数�?
+    // 匹配历史表面，截断历史样本数。
     HitInfo   historyHit;
     uint historyIndex;
     Reservoir history = {};
@@ -140,7 +140,7 @@ void raygenMain()
     history.M = min(history.M, kMaxHistoryLength * local.M);
     merged.M = local.M + history.M;
 
-    // 在当前表面重新评估历史样本的 target�?
+    // 在当前表面重新评估历史样本的 target。
     float             historyTarget = 0.f;
     DirectLightSample historySample = {};
     if (history.UCW > 0.f && sampleSelectedLight(sd.posW, history.Light, historySample))
@@ -157,7 +157,7 @@ void raygenMain()
         return;
     }
 
-    // 按权重选择样本，再检查它在另一表面�?support�?
+    // 按权重选择样本，再检查它在另一表面的 support。
     const bool selectedLocal = sampleNext1D(state) * allWeight < localWeight;
     const uint selectedM = selectedLocal ? local.M : history.M;
     merged.Light = selectedLocal ? local.Light : history.Light;
@@ -168,7 +168,7 @@ void raygenMain()
     {
         if (history.M > 0)
         {
-            // 几何、材质或光源变化会清空历史；有效历史只需恢复上一帧观察方向�?
+            // 几何、材质或光源变化会清空历史；有效历史只需恢复上一帧观察方向。
             const TriangleHit historyTriangle = historyHit.getTriangleHit();
             const VertexData  historyVertex = gScene.getVertexData(historyTriangle);
             const ShadingData historySd = gScene.materials.prepareShadingData(
@@ -200,15 +200,15 @@ void raygenMain()
         supportedAtOtherSurface = traceShadowRay(shadowOrigin, historySample.direction, historySample.distance);
     }
 
-    // 两个表面都支持时计入双方 M，否则只计入样本来源�?M�?
+    // 两个表面都支持时计入双方 M，否则只计入样本来源的 M。
     merged.UCW = supportedAtOtherSurface
         ? allWeight / (merged.target * merged.M)
         : allWeight / (merged.target * selectedM);
 
-    // local 样本已通过本像素的可见性测试；history 样本复用上面缓存的测试结果�?
+    // local 样本已通过本像素的可见性测试；history 样本复用上面缓存的测试结果。
     const bool visibleAtCurrent = selectedLocal || supportedAtOtherSurface;
 
-    // �?local 一致：temporal 合并后本像素不可见则清零 UCW、保�?M；后续复用按来源表面�?support 归一化�?
+    // 与 local 一致：temporal 合并后本像素不可见则清零 UCW、保留 M；后续复用按来源表面的 support 归一化。
     if (!visibleAtCurrent)
         merged.UCW = 0.f;
 

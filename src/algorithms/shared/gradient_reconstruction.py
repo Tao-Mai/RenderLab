@@ -1,12 +1,13 @@
+from pathlib import Path
+
 from imgui_bundle import imgui
 import slangpy as spy
 
 from algorithms.settings import GradientOptions
 from algorithms.shared.pipeline import AlgorithmPipeline
-from common import kShaderRoot
 
 
-kSolverShaders = kShaderRoot / "passes/gradient_reconstruction"
+kSolverShaders = Path(__file__).with_name("gradient_reconstruction")
 kRelaxation = 1.6
 kReconstructionValues = ("L2", "L1", "Primal")
 kReconstructionLabels = ["L2", "L1 (IRLS)", "Primal"]

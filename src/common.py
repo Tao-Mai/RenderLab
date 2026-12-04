@@ -8,8 +8,8 @@ from pydantic import BaseModel, ConfigDict, PlainSerializer, StrictFloat, Valida
 
 
 kProjectRoot = Path(__file__).resolve().parents[1]
-kShaderRoot = kProjectRoot / "shaders"
 kSourceRoot = kProjectRoot / "src"
+kShaderRoot = kSourceRoot / "shaders"
 kShaderIncludes = [kShaderRoot, kSourceRoot, spy.SHADER_PATH]
 kDefaultConfig = kProjectRoot / "config" / "config.json"
 kCacheRoot = kProjectRoot / ".cache" / "slangpy"

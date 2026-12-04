@@ -53,12 +53,12 @@ python src/import_assets.py environmentmap resource/newport_loft.hdr
 | [main.py](main.py) | 窗口、交换链、帧循环和管线选择 |
 | [common.py](common.py) / [config.py](config.py) | 工程路径、SlangPy 设备与缓存、JSON/模型序列化与配置读写 |
 | [scene/](scene/) | 资产仓库、场景与场景层管理、相机、材质与变换 |
-| [gpu/](gpu/) | GPU 场景、资源与材质绑定、光线追踪加速结构和色调映射 |
+| [gpu/](gpu/) | GPU 场景、资源与材质绑定、光线追踪加速结构和色调映射（`tone_map.slang`） |
 | [ui/](ui/) | ImGui 面板、相机输入与窗口管理 |
 | [importer/](importer/) | 资产导入管线（批量发布、场景/纹理处理与 `formats/` 格式解析器） |
-| [algorithms/shared/](algorithms/shared/) | 算法共用的管线、MLT 引导采样、梯度重建和公共 Slang 函数 |
+| [algorithms/shared/](algorithms/shared/) | 算法共用的管线、VBuffer、累积、MLT 引导采样、梯度重建和公共 Slang 函数 |
 | [algorithms/minimal/](algorithms/minimal/README.md) | VBuffer、路径追踪和累积的执行顺序与设置 |
-| [../shaders/](../shaders/) | 场景、材质、采样、VBuffer、累积、梯度重建和色调映射 Slang 源码 |
+| [shaders/](shaders/) | 公共 Slang 基础库（`Rendering/`、`Scene/`、`Utils/`） |
 
 ## 编辑器
 
