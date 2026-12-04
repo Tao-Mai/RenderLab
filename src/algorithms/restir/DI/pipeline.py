@@ -5,7 +5,7 @@ import slangpy as spy
 from algorithms.shared.pipeline import AlgorithmPipeline
 
 
-kDiShaders = Path(__file__).parent / "DI"
+kDiShaders = Path(__file__).parent
 
 
 class RestirDirectPass:

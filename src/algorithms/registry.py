@@ -1,8 +1,8 @@
 import slangpy as spy
-from pydantic import BaseModel, ConfigDict, create_model, model_validator
+from pydantic import BaseModel, ConfigDict, Field, create_model
 
 import algorithms.minimal.pipeline  # noqa: F401
-import algorithms.restir.pipeline  # noqa: F401
+import algorithms.restir.DI.pipeline  # noqa: F401
 import algorithms.bdpt.pipeline  # noqa: F401
 import algorithms.photon.pipeline  # noqa: F401
 import algorithms.path_reuse.pipeline  # noqa: F401
@@ -12,27 +12,21 @@ import algorithms.pssmlt.pipeline  # noqa: F401
 import algorithms.restir.PT.pipeline  # noqa: F401
 import algorithms.gdpt.pipeline  # noqa: F401
 
-from algorithms.settings import makeGraphModel
 from algorithms.shared.pipeline import AlgorithmPipeline, kAlgorithms
 
 
 kPipelineNames = tuple(kAlgorithms)
 
 
-class _GraphConfigsBase(BaseModel):
+class _PipelineConfigsBase(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    @model_validator(mode="before")
-    @classmethod
-    def graphDefaults(cls, value: dict):
-        return {**{name: {"parameters": {}, "passes": {}} for name in cls.model_fields}, **value}
 
-
-GraphConfigs = create_model(
-    "GraphConfigs",
-    __base__=_GraphConfigsBase,
+PipelineConfigs = create_model(
+    "PipelineConfigs",
+    __base__=_PipelineConfigsBase,
     **{
-        name: (makeGraphModel(name, cls.passSchemas, sampleOutput=cls.usesSampleOutput), ...)
+        name: (cls.optionsType, Field(default_factory=cls.optionsType))
         for name, cls in kAlgorithms.items()
     },
 )
@@ -45,5 +39,5 @@ def pipelineName(value: str) -> str:
     raise ValueError(f"Unknown pipeline {value!r}. Choose from {', '.join(kPipelineNames)}")
 
 
-def createPipeline(device: spy.Device, graphs: BaseModel, name: str) -> AlgorithmPipeline:
-    return kAlgorithms[name](device, getattr(graphs, name))
+def createPipeline(device: spy.Device, pipelines: BaseModel, name: str) -> AlgorithmPipeline:
+    return kAlgorithms[name](device, getattr(pipelines, name))

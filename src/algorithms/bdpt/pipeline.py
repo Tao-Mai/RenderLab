@@ -1,14 +1,18 @@
 from imgui_bundle import imgui
+from pydantic import Field
 import slangpy as spy
 
-from algorithms.settings import BdptOptions
-from algorithms.shared.pipeline import AlgorithmPipeline
+from algorithms.shared.pipeline import AlgorithmPipeline, SampleOptions
+
+
+class BdptOptions(SampleOptions):
+    maxPathLength: int = Field(8, ge=1, le=20)
+    lightTracing: bool = True
 
 
 class Bdpt(AlgorithmPipeline):
     configId = "Bdpt"
-    passSchemas = {"bdpt": BdptOptions}
-    shaderDirectory = "bdpt"
+    optionsType = BdptOptions
 
     def loadStages(self):
         self.trace = self.stage("bdpt", scene=True)
@@ -20,7 +24,7 @@ class Bdpt(AlgorithmPipeline):
 
     def drawControls(self):
         if imgui.collapsing_header("BDPT", imgui.TreeNodeFlags_.default_open):
-            options = self.settings.passes.bdpt
+            options = self.options
             _, options.maxPathLength = imgui.slider_int("Max path length", options.maxPathLength, 1, 20)
             imgui.set_item_tooltip(
                 "Maximum edges in the complete light-to-camera path. "
@@ -32,7 +36,6 @@ class Bdpt(AlgorithmPipeline):
             )
 
     def execute(self, encoder: spy.CommandEncoder):
-        options = self.settings.passes.bdpt
         encoder.clear_buffer(self.splats)
         self.trace(
             encoder,
@@ -41,7 +44,7 @@ class Bdpt(AlgorithmPipeline):
             splats=self.splats,
             uniforms=self.trace.pack(
                 "uniforms",
-                options,
+                self.options,
                 sampleIndex=self.frameIndex,
                 frameDim=self.extent,
                 sceneCenter=self.scene.center,

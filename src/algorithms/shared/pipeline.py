@@ -1,13 +1,13 @@
 from contextlib import nullcontext
+import inspect
 from pathlib import Path
 from typing import ClassVar
 
 from imgui_bundle import imgui
 import slangpy as spy
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 
-from algorithms.settings import Options, SampleOutputSettings
-from common import kShaderIncludes, kSourceRoot
+from common import kShaderIncludes
 from gpu import GpuProfiler, GpuScene, RayPass, ToneMapPass
 from scene import AssetStore, Camera, SceneAssets
 
@@ -17,6 +17,16 @@ kSharedDir = Path(__file__).parent
 kVBufferShader = kSharedDir / "vbuffer.slang"
 kAccumulateShader = kSharedDir / "accumulate.slang"
 kAlgorithms: dict[str, type["AlgorithmPipeline"]] = {}
+
+
+class Options(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid", strict=True, allow_inf_nan=False, validate_assignment=True
+    )
+
+
+class SampleOptions(Options):
+    accumulate: bool = True
 
 
 def _shaderValue(value: object) -> object:
@@ -91,20 +101,20 @@ class Stage:
 
 class AlgorithmPipeline:
     configId: ClassVar[str] = ""
-    passSchemas: ClassVar[dict[str, type[Options]]] = {}
-    usesSampleOutput: ClassVar[bool] = True
-    shaderDirectory: ClassVar[str] = ""
+    optionsType: ClassVar[type[Options]] = SampleOptions
     usesVBuffer: ClassVar[bool] = False
     reprojectsHistory: ClassVar[bool] = False
+    _shaderDir: ClassVar[Path] = kSharedDir
 
     def __init_subclass__(cls, **kwargs):
         super().__init_subclass__(**kwargs)
+        cls._shaderDir = Path(inspect.getfile(cls)).parent
         if cls.configId:
             kAlgorithms[cls.configId] = cls
 
-    def __init__(self, device: spy.Device, settings: BaseModel):
+    def __init__(self, device: spy.Device, options: Options):
         self.device = device
-        self.settings = settings
+        self.options = options
         self.extent = None
         self.layout = None
         self.lastSamplingSettings = None
@@ -117,7 +127,7 @@ class AlgorithmPipeline:
             device.create_compute_kernel(
                 device.load_program(str(kAccumulateShader), ["computeMain"])
             )
-            if isinstance(settings.parameters, SampleOutputSettings)
+            if isinstance(options, SampleOptions)
             else None
         )
 
@@ -130,11 +140,7 @@ class AlgorithmPipeline:
                 raise RuntimeError(
                     f"{type(self).__name__} requires {feature.name} on {self.device.info.adapter_name}"
                 )
-        source = (
-            name
-            if isinstance(name, Path)
-            else (kSourceRoot / "algorithms" / self.shaderDirectory / (name + ".slang"))
-        )
+        source = name if isinstance(name, Path) else (self._shaderDir / f"{name}.slang")
         stage = Stage(self, self.device, self.session, source, rays, visibility)
         if scene:
             self.sceneStages.append(stage)
@@ -191,10 +197,9 @@ class AlgorithmPipeline:
         return ()
 
     def samplingSettings(self) -> tuple:
-        return tuple(
-            tuple(getattr(self.settings.passes, name))
-            for name in type(self.settings.passes).model_fields
-        )
+        if isinstance(self.options, SampleOptions):
+            return tuple(value for field, value in self.options if field != "accumulate")
+        return tuple(self.options)
 
     def resetAccumulation(self):
         self.frameIndex = 0
@@ -205,16 +210,13 @@ class AlgorithmPipeline:
         return self.profiler.scope(encoder, name) if self.profiler is not None else nullcontext()
 
     def resetDefaults(self):
-        if isinstance(self.settings.parameters, SampleOutputSettings):
-            self.settings.parameters.accumulate = SampleOutputSettings().accumulate
-        for name, optionType in self.passSchemas.items():
-            setattr(self.settings.passes, name, optionType())
+        defaults = self.optionsType()
+        for field in self.optionsType.model_fields:
+            setattr(self.options, field, getattr(defaults, field))
 
     def drawUi(self):
-        if isinstance(self.settings.parameters, SampleOutputSettings):
-            _, self.settings.parameters.accumulate = imgui.checkbox(
-                "Accumulate", self.settings.parameters.accumulate
-            )
+        if isinstance(self.options, SampleOptions):
+            _, self.options.accumulate = imgui.checkbox("Accumulate", self.options.accumulate)
         self.drawControls()
 
     def drawControls(self):
@@ -261,7 +263,7 @@ class AlgorithmPipeline:
         self.frameIndex = (self.frameIndex + 1) & kU32Mask
         self.radiance = self.sample
 
-        if self.accumulator and self.settings.parameters.accumulate:
+        if self.accumulator and self.options.accumulate:
             if self.history is None:
                 self.history = self.image()
             self.historyLength += 1

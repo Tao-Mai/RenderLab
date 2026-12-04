@@ -1,8 +1,8 @@
 from pathlib import Path
 
-from pydantic import BaseModel, ConfigDict, Field, PrivateAttr, field_validator
+from pydantic import BaseModel, ConfigDict, Field, PrivateAttr
 
-from algorithms.registry import GraphConfigs
+from algorithms.registry import PipelineConfigs
 from common import readJson, writeJson
 
 
@@ -12,8 +12,6 @@ class EditorConfig(BaseModel):
     width: int = Field(gt=0)
     height: int = Field(gt=0)
     title: str
-    showSceneObjects: bool
-    uiExpanded: dict[str, bool]
 
 
 class SceneConfig(BaseModel):
@@ -26,33 +24,11 @@ class SceneConfig(BaseModel):
 class RendererConfig(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    graph: str
-    graphs: GraphConfigs
+    pipeline: str
+    pipelines: PipelineConfigs = Field(default_factory=PipelineConfigs)
 
 
-def mergeConfigEdits(original: dict, edited: dict, disk: dict):
-    """Apply locally edited fields to the latest shared configuration."""
-    for key in original.keys() - edited.keys():
-        disk.pop(key, None)
-
-    for key, value in edited.items():
-        if key in original and original[key] == value:
-            continue
-
-        previous = original.get(key)
-        current = disk.get(key)
-        if (
-            isinstance(previous, dict)
-            and isinstance(value, dict)
-            and isinstance(current, dict)
-            and current
-        ):
-            mergeConfigEdits(previous, value, current)
-        else:
-            disk[key] = value
-
-
-class ViewerConfig(BaseModel):
+class EngineConfig(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     assets: str = Field(min_length=1)
@@ -64,7 +40,7 @@ class ViewerConfig(BaseModel):
     _original: dict = PrivateAttr()
 
     @classmethod
-    def load(cls, path: Path) -> "ViewerConfig":
+    def load(cls, path: Path) -> "EngineConfig":
         config = cls.model_validate(readJson(path))
         config._path = path.resolve()
         config._original = config.model_dump(mode="json")
@@ -79,8 +55,5 @@ class ViewerConfig(BaseModel):
         if edited == self._original:
             return
 
-        disk = readJson(self._path)
-        mergeConfigEdits(self._original, edited, disk)
-        self.model_validate(disk)
-        writeJson(self._path, disk)
+        writeJson(self._path, edited)
         self._original = edited

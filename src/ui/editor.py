@@ -10,14 +10,12 @@ from slangpy.ui.imgui_bundle import begin_frame
 
 from algorithms.registry import kPipelineNames
 from algorithms.shared.pipeline import AlgorithmPipeline
-from config import EditorConfig
 from gpu import GpuProfiler
-from scene import SceneAsset, SceneManager
+from scene import SceneManager
 from ui.input import EditorInput
 
 
 kEditorWidthRatio = 0.24
-kHierarchyWidthRatio = 0.23
 kStatsUpdateSeconds = 0.5
 kFontSize = 18.0
 kSceneTextureId = 1
@@ -86,14 +84,12 @@ class Editor:
         self,
         device: spy.Device,
         window: spy.Window,
-        settings: EditorConfig,
         scenes: SceneManager,
         selectedPipeline: str,
     ):
         self.selectedPipeline = selectedPipeline
         self._pendingPipeline: str | None = None
         self.scenes = scenes
-        self.settings = settings
 
         self.elapsed = 0.0
         self.frames = 0
@@ -102,13 +98,13 @@ class Editor:
         self.gpuTotalMs = 0.0
 
         self.editorDock = 0
-        self.hierarchyDock = 0
         self.pendingScene = None
 
         with ExitStack() as resources:
             resources.callback(imgui.destroy_context, imgui.create_context())
             imgui.style_colors_dark()
             io = imgui.get_io()
+            io.set_ini_filename("")
             io.config_flags |= imgui.ConfigFlags_.docking_enable
             io.backend_flags |= imgui.BackendFlags_.renderer_has_vtx_offset
 
@@ -166,8 +162,7 @@ class Editor:
             | imgui.DockNodeFlags_.no_docking_over_central_node
         )
         dock = imgui.dock_space_over_viewport(0, viewport, flags)
-        showObjects = self.settings.showSceneObjects
-        if self.editorDock and bool(self.hierarchyDock) == showObjects:
+        if self.editorDock:
             return dock
 
         builder = imgui.internal
@@ -175,18 +170,10 @@ class Editor:
         builder.dock_builder_add_node(dock, flags | builder.DockNodeFlagsPrivate_.dock_space.value)
         builder.dock_builder_set_node_size(dock, viewport.work_size)
 
-        _, self.editorDock, center = builder.dock_builder_split_node_py(
+        _, self.editorDock, _ = builder.dock_builder_split_node_py(
             dock, imgui.Dir.right, kEditorWidthRatio
         )
         builder.dock_builder_dock_window("Editor", self.editorDock)
-
-        self.hierarchyDock = 0
-        if showObjects:
-            _, self.hierarchyDock, _ = builder.dock_builder_split_node_py(
-                center, imgui.Dir.left, kHierarchyWidthRatio
-            )
-            builder.dock_builder_dock_window("Scene Objects", self.hierarchyDock)
-
         builder.dock_builder_finish(dock)
         return dock
 
@@ -194,14 +181,7 @@ class Editor:
         scene = self.scenes.active
         imgui.set_next_window_dock_id(self.editorDock, imgui.Cond_.always)
         imgui.begin("Editor", None, kWindowFlags)
-        imgui.text(f"FPS: {self.fps:.1f}")
-        if self.gpuTimings:
-            if imgui.collapsing_header(
-                f"GPU Timings ({self.gpuTotalMs:.2f} ms)###GpuTimings",
-                imgui.TreeNodeFlags_.default_open,
-            ):
-                for name, ms in self.gpuTimings:
-                    imgui.text_unformatted(f"  {name}: {ms:.2f} ms")
+        imgui.text(f"FPS: {self.fps:.1f}  (GPU: {self.gpuTotalMs:.2f} ms)")
 
         imgui.set_next_item_width(imgui.get_content_region_avail().x)
         if imgui.begin_combo("##Scene", scene.id):
@@ -218,7 +198,7 @@ class Editor:
             imgui.separator_text("Scene layer")
             activeId = scene.layer.id if scene.layer else ""
 
-            if self.scenes.store.get(SceneAsset, scene.id).defaultLayer is None:
+            if scene.defaultLayer is None:
                 if imgui.radio_button("No layer", not activeId) and activeId:
                     self.scenes.setLayer("")
 
@@ -229,10 +209,6 @@ class Editor:
                     and activeId != layerId
                 ):
                     self.scenes.setLayer(layerId)
-
-        _, self.settings.showSceneObjects = imgui.checkbox(
-            "Scene objects", self.settings.showSceneObjects
-        )
 
         if imgui.collapsing_header("Camera", imgui.TreeNodeFlags_.default_open):
             if imgui.button("Capture"):
@@ -263,6 +239,13 @@ class Editor:
             pipeline.resetDefaults()
         imgui.set_item_tooltip("Reset pipeline defaults")
         pipeline.drawUi()
+
+        if self.gpuTimings and imgui.collapsing_header(
+            f"GPU Timings ({self.gpuTotalMs:.2f} ms)###GpuTimings",
+            imgui.TreeNodeFlags_.default_open,
+        ):
+            for name, ms in self.gpuTimings:
+                imgui.text_unformatted(f"  {name}: {ms:.2f} ms")
 
         imgui.end()
 
@@ -299,19 +282,6 @@ class Editor:
             viewport.pos, viewport.pos + viewport.size, imgui.get_color_u32(imgui.ImVec4(0, 0, 0, 1))
         )
         background.add_image(kSceneTextureId, sceneRect.min, sceneRect.max)
-
-        if self.hierarchyDock:
-            imgui.set_next_window_dock_id(self.hierarchyDock, imgui.Cond_.always)
-            imgui.begin("Scene Objects", None, kWindowFlags)
-
-            imgui.separator_text("Objects")
-            for obj in self.scenes.active.objects:
-                imgui.text_unformatted(obj.name)
-
-            imgui.separator_text("Lights")
-            for light in self.scenes.active.lights:
-                imgui.text_unformatted(light.name)
-            imgui.end()
 
         self.drawControls(pipeline)
         imgui.render()

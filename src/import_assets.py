@@ -3,7 +3,7 @@ import math
 from pathlib import Path
 
 from common import kDefaultConfig
-from config import ViewerConfig
+from config import EngineConfig
 from importer import ImportBatch, importEnvironment, importTexture, readScene, saveScene
 
 
@@ -37,7 +37,7 @@ def main():
                     default="environment",
                 )
     args = parser.parse_args()
-    config = ViewerConfig.load(args.config)
+    config = EngineConfig.load(args.config)
     source = args.source.resolve(strict=True)
 
     with ImportBatch(config.assetRoot) as batch:

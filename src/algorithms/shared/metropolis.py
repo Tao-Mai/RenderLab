@@ -2,26 +2,39 @@ from pathlib import Path
 from typing import ClassVar
 
 from imgui_bundle import imgui
+from pydantic import Field, model_validator
 import slangpy as spy
 
-from algorithms.shared.pipeline import AlgorithmPipeline
+from algorithms.shared.pipeline import AlgorithmPipeline, Options
 
 
 kMetropolisOps = Path(__file__).parent / "metropolis_ops.slang"
 
 
+class MetropolisOptions(Options):
+    accumulate: bool = True
+    chainCount: int = Field(4096, ge=1, le=65536)
+    bootstrapSamples: int = Field(65536, ge=1, le=1048576)
+    mutationsPerFrame: int = Field(16, ge=1, le=256)
+    seed: int = Field(1, ge=0, le=0xFFFFFFFF)
+    largeStepProbability: float = Field(0.3, gt=0, le=1)
+    minStep: float = Field(1 / 1024, gt=0)
+    maxStep: float = Field(1 / 64, gt=0, le=0.5)
+
+    @model_validator(mode="after")
+    def checkStepRange(self):
+        if self.minStep > self.maxStep:
+            raise ValueError("minStep must be at most maxStep")
+        return self
+
+
 class MetropolisPipeline(AlgorithmPipeline):
-    usesSampleOutput = False
-    optionsField: ClassVar[str] = ""
+    optionsType: ClassVar[type[Options]] = MetropolisOptions
     splatChannels: ClassVar[int] = 0
 
-    def __init__(self, device: spy.Device, settings):
-        super().__init__(device, settings)
+    def __init__(self, device: spy.Device, options: MetropolisOptions):
+        super().__init__(device, options)
         self.ops = spy.Module.load_from_file(device, str(kMetropolisOps))
-
-    @property
-    def options(self):
-        return getattr(self.settings.passes, self.optionsField)
 
     def primaryDimensions(self) -> int:
         raise NotImplementedError

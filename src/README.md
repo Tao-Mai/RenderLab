@@ -1,6 +1,6 @@
 # RenderLab Python
 
-在仓库根目录运行 Python 编辑器。SlangPy 创建窗口、接收键鼠事件并通过 Vulkan 渲染。启动算法由 `config/config.json` 的 `renderer.graph` 决定。
+在仓库根目录运行 Python 编辑器。SlangPy 创建窗口、接收键鼠事件并通过 Vulkan 渲染。启动算法由 `config/config.json` 的 `renderer.pipeline` 决定。
 
 ```powershell
 python src/main.py
@@ -13,7 +13,7 @@ python src/main.py
 | 配置 ID | 管线 |
 | --- | --- |
 | `Minimal` | [单向路径追踪](algorithms/minimal/README.md) |
-| `Restir` | [ReSTIR 直接光照](algorithms/restir/README.md) |
+| `Restir` | [ReSTIR 直接光照](algorithms/restir/DI/README.md) |
 | `RestirPT` | [ReSTIR 路径追踪](algorithms/restir/PT/README.md) |
 | `Bdpt` | [双向路径追踪](algorithms/bdpt/README.md) |
 | `PhotonMapping` | [光子映射](algorithms/photon/README.md) |
@@ -23,7 +23,7 @@ python src/main.py
 | `Gdpt` | [梯度域路径追踪](algorithms/gdpt/README.md) |
 | `ImageSpaceControlVariates` | [图像空间控制变量](algorithms/control_variates/README.md) |
 
-各管线从 `renderer.graphs.<ID>` 读取参数，编辑器可以调整当前算法的采样、复用或重建设置。所有算法输出线性 HDR，Python 窗口沿用现有的 Reinhard 色调映射。
+各管线从 `renderer.pipelines.<ID>` 读取参数，编辑器可以调整当前算法的采样、复用或重建设置。所有算法输出线性 HDR，Python 窗口沿用现有的 Reinhard 色调映射。
 
 ## 资产导入
 
@@ -62,7 +62,7 @@ python src/import_assets.py environmentmap resource/newport_loft.hdr
 
 ## 编辑器
 
-- 右侧面板可切换场景和场景层。勾选 **Scene objects** 可查看当前场景的对象和光源。
+- 右侧面板可切换场景、场景层和渲染管线。
 - 按住鼠标右键或按 V 进入自由漫游。W/S 前后移动，A/D 左右移动，Q/E 上下移动，Shift 加速，滚轮调整视野。
 - **Camera → Capture** 将当前机位保存到基础场景并设为启动机位。**Load** 可以恢复此前保存的机位。
 - **Minimal Path Tracer → Max bounces** 控制间接弹射次数。**Accumulate** 启用线性 HDR 逐帧平均。Esc 退出时保存渲染设置、窗口尺寸和场景选择。

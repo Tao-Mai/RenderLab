@@ -1,8 +1,10 @@
+from typing import Literal
+
 from imgui_bundle import imgui
+from pydantic import Field, model_validator
 import slangpy as spy
 
-from algorithms.settings import ControlOptions
-from algorithms.shared.pipeline import AlgorithmPipeline, kU32Mask
+from algorithms.shared.pipeline import AlgorithmPipeline, Options, kU32Mask
 from scene import AssetStore, SceneAssets
 
 
@@ -15,14 +17,34 @@ kControlSeedOffset = 0x80000000
 kHalfCount = 2
 
 
+class ControlOptions(Options):
+    accumulate: bool = True
+    mode: Literal["GradientDomain", "ReRendering"] = "GradientDomain"
+    reconstruction: Literal["Weighted", "Uniform", "CrossWeighted", "Primal", "WeightedPoisson"] = (
+        "Weighted"
+    )
+    maxBounces: int = Field(6, ge=0, le=20)
+    samplesPerFrame: int = Field(4, ge=4, le=256, multiple_of=2)
+    iterations: int = Field(100, ge=0, le=1024)
+    seed: int = Field(1, ge=0, le=0xFFFFFFFF)
+    controlSamples: int = Field(256, ge=4, le=1048576, multiple_of=2)
+    varianceEpsilon: float = Field(0.01, gt=0)
+    poissonAlpha: float = Field(0.2, gt=0)
+    prefilter: bool = True
+
+    @model_validator(mode="after")
+    def checkReconstruction(self):
+        if self.mode == "ReRendering" and self.reconstruction == "WeightedPoisson":
+            raise ValueError("WeightedPoisson requires GradientDomain")
+        return self
+
+
 class ControlVariates(AlgorithmPipeline):
     configId = "ImageSpaceControlVariates"
-    passSchemas = {"controlVariates": ControlOptions}
-    usesSampleOutput = False
-    shaderDirectory = "control_variates"
+    optionsType = ControlOptions
 
-    def __init__(self, device: spy.Device, settings):
-        super().__init__(device, settings)
+    def __init__(self, device: spy.Device, options: ControlOptions):
+        super().__init__(device, options)
         self.sampleCount = 0
         self.controlCount = 0
         self.edited = False
@@ -49,7 +71,7 @@ class ControlVariates(AlgorithmPipeline):
         self.moments = self.trace.buffer("moments", 2 * pixels)
         self.controlMoments = (
             self.trace.buffer("moments", 2 * pixels)
-            if self.settings.passes.controlVariates.mode == "ReRendering"
+            if self.options.mode == "ReRendering"
             else None
         )
         self.solution = self.image()
@@ -58,10 +80,10 @@ class ControlVariates(AlgorithmPipeline):
         self.controlCount = 0
 
     def resourceSettings(self) -> tuple:
-        return (self.settings.passes.controlVariates.mode,)
+        return (self.options.mode,)
 
     def samplingSettings(self) -> tuple:
-        options = self.settings.passes.controlVariates
+        options = self.options
         return (
             options.mode,
             options.maxBounces,
@@ -71,7 +93,7 @@ class ControlVariates(AlgorithmPipeline):
         )
 
     def drawControls(self):
-        options = self.settings.passes.controlVariates
+        options = self.options
         if not imgui.collapsing_header(
             "Image Space Control Variates", imgui.TreeNodeFlags_.default_open
         ):
@@ -79,7 +101,10 @@ class ControlVariates(AlgorithmPipeline):
 
         _, options.accumulate = imgui.checkbox("Accumulate samples", options.accumulate)
         _, modeIndex = imgui.combo("Application", kModeValues.index(options.mode), kModeLabels)
-        options.mode = kModeValues[modeIndex]
+        newMode = kModeValues[modeIndex]
+        if newMode == "ReRendering" and options.reconstruction == "WeightedPoisson":
+            options.reconstruction = "Weighted"
+        options.mode = newMode
 
         if options.mode == "GradientDomain":
             _, index = imgui.combo(
@@ -87,8 +112,6 @@ class ControlVariates(AlgorithmPipeline):
             )
             options.reconstruction = kReconstructions[index]
         else:
-            if options.reconstruction == "WeightedPoisson":
-                options.reconstruction = "Weighted"
             _, index = imgui.combo(
                 "Reconstruction", kReconstructions.index(options.reconstruction), kRerenderLabels
             )
@@ -177,7 +200,7 @@ class ControlVariates(AlgorithmPipeline):
         self.pendingMaterial = None
 
     def execute(self, encoder: spy.CommandEncoder):
-        options = self.settings.passes.controlVariates
+        options = self.options
         if self.frameIndex == 0:
             self.sampleCount = self.controlCount = self.editFrame = 0
             self.edited = False

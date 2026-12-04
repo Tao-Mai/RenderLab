@@ -1,16 +1,25 @@
 from pathlib import Path
+from typing import Literal
 
 from imgui_bundle import imgui
+from pydantic import Field
 import slangpy as spy
 
-from algorithms.settings import GradientOptions
-from algorithms.shared.pipeline import AlgorithmPipeline
+from algorithms.shared.pipeline import AlgorithmPipeline, Options
 
 
 kSolverShaders = Path(__file__).with_name("gradient_reconstruction")
 kRelaxation = 1.6
 kReconstructionValues = ("L2", "L1", "Primal")
 kReconstructionLabels = ["L2", "L1 (IRLS)", "Primal"]
+
+
+class GradientOptions(Options):
+    alpha: float = Field(0.2, ge=0.01, le=4)
+    reconstruction: Literal["Primal", "L1", "L2"] = "L1"
+    solverIterations: int = Field(32, ge=1, le=1024)
+    irlsIterations: int = Field(3, ge=1, le=16)
+    irlsEpsilon: float = Field(0.001, gt=0)
 
 
 class GradientReconstruction:

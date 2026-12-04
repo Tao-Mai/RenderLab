@@ -7,7 +7,7 @@ import slangpy as spy
 
 from algorithms.registry import createPipeline, kPipelineNames, pipelineName
 from common import createDevice, kDefaultConfig
-from config import ViewerConfig
+from config import EngineConfig
 from gpu import GpuProfiler
 from scene import AssetStore, SceneManager
 from ui import Editor, EditorWindow
@@ -17,15 +17,15 @@ kMaxFramesInFlight = 2
 kSuspendedPollSeconds = 0.05
 
 
-class Viewer:
-    def __init__(self, device: spy.Device, config: ViewerConfig, selectedPipeline: str):
+class Engine:
+    def __init__(self, device: spy.Device, config: EngineConfig, selectedPipeline: str):
         self.device = device
         self.settings = config.editor
         self.renderer = config.renderer
         self.window = EditorWindow(self.settings.width, self.settings.height, self.settings.title)
 
         self.sceneManager = SceneManager(AssetStore(config.assetRoot), config.scene)
-        self.pipeline = createPipeline(device, self.renderer.graphs, selectedPipeline)
+        self.pipeline = createPipeline(device, self.renderer.pipelines, selectedPipeline)
 
         self.renderedScene = self.sceneManager.active
         self.pipeline.setScene(self.sceneManager.store, self.renderedScene)
@@ -41,7 +41,6 @@ class Viewer:
         self.editor = Editor(
             device,
             self.window,
-            self.settings,
             self.sceneManager,
             selectedPipeline,
         )
@@ -73,8 +72,10 @@ class Viewer:
             self.device.wait_for_idle()
             self.profiler.reset()
             if pendingPipeline:
-                self.pipeline = createPipeline(self.device, self.renderer.graphs, pendingPipeline)
-                self.renderer.graph = pendingPipeline
+                self.pipeline = createPipeline(
+                    self.device, self.renderer.pipelines, pendingPipeline
+                )
+                self.renderer.pipeline = pendingPipeline
             self.pipeline.setScene(self.sceneManager.store, scene)
             self.renderedScene = scene
 
@@ -121,20 +122,20 @@ class Viewer:
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Open the RenderLab Python viewer")
+    parser = argparse.ArgumentParser(description="Run the RenderLab engine")
     parser.add_argument("--config", type=Path, default=kDefaultConfig)
     parser.add_argument("--pipeline", type=pipelineName, choices=kPipelineNames)
     args = parser.parse_args()
 
-    config = ViewerConfig.load(args.config)
+    config = EngineConfig.load(args.config)
 
     device = createDevice()
-    viewer = Viewer(device, config, args.pipeline or pipelineName(config.renderer.graph))
+    engine = Engine(device, config, args.pipeline or pipelineName(config.renderer.pipeline))
 
     try:
-        viewer.run()
+        engine.run()
     finally:
-        viewer.close()
+        engine.close()
 
     config.save()
 

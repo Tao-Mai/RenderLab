@@ -1,19 +1,23 @@
 from imgui_bundle import imgui
+from pydantic import Field
 import slangpy as spy
 
-from algorithms.settings import PssMltOptions
-from algorithms.shared.metropolis import MetropolisPipeline
+from algorithms.shared.metropolis import MetropolisOptions, MetropolisPipeline
 
 
 kCameraDimensions = 2
 kDimensionsPerBounce = 9
 
 
+class PssMltOptions(MetropolisOptions):
+    maxBounces: int = Field(8, ge=0, le=20)
+    useRussianRoulette: bool = True
+    combineLargeSteps: bool = True
+
+
 class PssMlt(MetropolisPipeline):
     configId = "PSSMLT"
-    passSchemas = {"pssMlt": PssMltOptions}
-    shaderDirectory = "pssmlt"
-    optionsField = "pssMlt"
+    optionsType = PssMltOptions
     splatChannels = 4
 
     def primaryDimensions(self) -> int:

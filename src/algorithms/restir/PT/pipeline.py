@@ -1,27 +1,31 @@
-from pathlib import Path
-
 from imgui_bundle import imgui
+from pydantic import Field
 import slangpy as spy
 
-from algorithms.restir.pipeline import RestirDirectPass
-from algorithms.settings import RestirPtOptions
-from algorithms.shared.pipeline import AlgorithmPipeline
+from algorithms.restir.DI.pipeline import RestirDirectPass
+from algorithms.shared.pipeline import AlgorithmPipeline, SampleOptions
 
 
-kPtShaders = Path(__file__).parent
+class RestirPtOptions(SampleOptions):
+    maxBounces: int = Field(3, ge=0, le=12)
+    minRoughness: float = Field(0.2, ge=0, le=1)
+    minDistance: float = Field(0.01, ge=0)
+    temporalReuse: bool = True
+    spatialReuse: bool = True
+    indirectOnly: bool = False
 
 
 class RestirPT(AlgorithmPipeline):
     configId = "RestirPT"
-    passSchemas = {"restirPT": RestirPtOptions}
+    optionsType = RestirPtOptions
     usesVBuffer = True
     reprojectsHistory = True
 
     def loadStages(self):
         self.direct = RestirDirectPass(self)
-        self.local = self.stage(kPtShaders / "local.slang", scene=True, rays=True)
-        self.temporal = self.stage(kPtShaders / "temporal.slang", scene=True, rays=True)
-        self.spatial = self.stage(kPtShaders / "spatial.slang", scene=True, rays=True)
+        self.local = self.stage("local", scene=True, rays=True)
+        self.temporal = self.stage("temporal", scene=True, rays=True)
+        self.spatial = self.stage("spatial", scene=True, rays=True)
 
     def allocate(self, pixels: int):
         self.previousHit = self.image(spy.Format.rgba32_uint)
@@ -34,7 +38,7 @@ class RestirPT(AlgorithmPipeline):
 
     def drawControls(self):
         if imgui.collapsing_header("ReSTIR PT", imgui.TreeNodeFlags_.default_open):
-            options = self.settings.passes.restirPT
+            options = self.options
             _, options.maxBounces = imgui.slider_int(
                 "Max indirect bounces", options.maxBounces, 0, 12
             )
@@ -63,7 +67,7 @@ class RestirPT(AlgorithmPipeline):
             self.scene.localLightCount,
         )
 
-        options = self.settings.passes.restirPT
+        options = self.options
         reconnection = dict(minRoughness=options.minRoughness, minDistance=options.minDistance)
 
         self.local(

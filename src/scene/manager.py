@@ -24,6 +24,7 @@ class SceneAssets:
         self.camera = scene.camera.snapshot()
         self.cameraCaptures = [capture.snapshot() for capture in scene.cameraCaptures]
         self.kind = scene.kind
+        self.defaultLayer = scene.defaultLayer
         self.layer: SceneLayerAsset | None = None
 
         parts: list[SceneAsset | SceneLayerAsset] = [scene]

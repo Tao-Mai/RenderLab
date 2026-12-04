@@ -1,8 +1,10 @@
+from typing import Literal
+
 from imgui_bundle import imgui
+from pydantic import Field
 import slangpy as spy
 
-from algorithms.settings import PathReuseOptions
-from algorithms.shared.pipeline import AlgorithmPipeline
+from algorithms.shared.pipeline import AlgorithmPipeline, SampleOptions
 
 
 kGroupSize = 16
@@ -12,10 +14,17 @@ kGroupingValues = ("Tiles", "NRooks")
 kGroupingLabels = ["Tiles", "N-rooks"]
 
 
+class PathReuseOptions(SampleOptions):
+    maxBounces: int = Field(6, ge=0, le=20)
+    lightSamples: int = Field(1, ge=1, le=16)
+    grouping: Literal["Tiles", "NRooks"] = "NRooks"
+    reusePaths: bool = True
+    shiftGroups: bool = True
+
+
 class PathReuse(AlgorithmPipeline):
     configId = "PathReuse"
-    passSchemas = {"pathReuse": PathReuseOptions}
-    shaderDirectory = "path_reuse"
+    optionsType = PathReuseOptions
     usesVBuffer = True
 
     def loadStages(self):
@@ -23,7 +32,7 @@ class PathReuse(AlgorithmPipeline):
         self.reuse = self.stage("reuse_paths", scene=True)
 
     def allocate(self, pixels: int):
-        options = self.settings.passes.pathReuse
+        options = self.options
         self.groupSize = kGroupSize if options.reusePaths and options.maxBounces else 1
         self.local = self.image() if self.groupSize > 1 else self.sample
         self.paths = self.trace.buffer("pathSamples", pixels if self.groupSize > 1 else 1)
@@ -32,12 +41,12 @@ class PathReuse(AlgorithmPipeline):
         )
 
     def resourceSettings(self) -> tuple:
-        options = self.settings.passes.pathReuse
+        options = self.options
         return options.reusePaths and options.maxBounces > 0, options.lightSamples
 
     def drawControls(self):
         if imgui.collapsing_header("Path Reuse", imgui.TreeNodeFlags_.default_open):
-            options = self.settings.passes.pathReuse
+            options = self.options
             _, options.maxBounces = imgui.slider_int("Max bounces", options.maxBounces, 0, 20)
             imgui.set_item_tooltip("Maximum indirect bounces. 0 gives direct illumination only.")
             _, options.reusePaths = imgui.checkbox("Reuse paths", options.reusePaths)
@@ -58,7 +67,7 @@ class PathReuse(AlgorithmPipeline):
             )
 
     def execute(self, encoder: spy.CommandEncoder):
-        options = self.settings.passes.pathReuse
+        options = self.options
         rooks = options.grouping == "NRooks"
         tile = 1 if self.groupSize == 1 else (self.groupSize if rooks else kTileSide)
         offset = self.frameIndex % tile if options.shiftGroups else 0

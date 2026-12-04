@@ -1,9 +1,9 @@
 from imgui_bundle import imgui
+from pydantic import Field
 import slangpy as spy
 
-from algorithms.settings import GdMltOptions
-from algorithms.shared.gradient_reconstruction import GradientReconstruction
-from algorithms.shared.metropolis import MetropolisPipeline
+from algorithms.shared.gradient_reconstruction import GradientOptions, GradientReconstruction
+from algorithms.shared.metropolis import MetropolisOptions, MetropolisPipeline
 
 
 kReconstructionFields = frozenset(
@@ -13,11 +13,17 @@ kPathDimensions = 5
 kDimensionsPerVertex = 8
 
 
+class GdMltOptions(MetropolisOptions, GradientOptions):
+    maxPathLength: int = Field(8, ge=1, le=20)
+    separateDirect: bool = True
+    maxStep: float = Field(1 / 16, gt=0, le=0.5)
+    solverIterations: int = Field(128, ge=1, le=1024)
+    irlsIterations: int = Field(4, ge=1, le=16)
+
+
 class GdMlt(MetropolisPipeline):
     configId = "GdMlt"
-    passSchemas = {"gdMlt": GdMltOptions}
-    shaderDirectory = "gdmlt"
-    optionsField = "gdMlt"
+    optionsType = GdMltOptions
     splatChannels = 10
 
     def primaryDimensions(self) -> int:

@@ -35,7 +35,7 @@ def visibleThreadWindows() -> set[int]:
 class EditorWindow(spy.Window):
     def __init__(self, width: int, height: int, title: str):
         # SlangPy 0.43.1 doesn't expose the HWND in Python. Identify the window
-        # created on this thread even if another viewer has the same title.
+        # created on this thread even if another window has the same title.
         existing = visibleThreadWindows()
         super().__init__(width, height, title)
 

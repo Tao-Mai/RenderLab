@@ -1,16 +1,21 @@
 from imgui_bundle import imgui
+from pydantic import Field
 import slangpy as spy
 
-from algorithms.settings import GdptOptions, GradientOptions
-from algorithms.shared.gradient_reconstruction import GradientReconstruction
+from algorithms.shared.gradient_reconstruction import GradientOptions, GradientReconstruction
 from algorithms.shared.pipeline import AlgorithmPipeline, kU32Mask
+
+
+class GdptOptions(GradientOptions):
+    accumulate: bool = True
+    maxBounces: int = Field(6, ge=0, le=20)
+    samplesPerFrame: int = Field(1, ge=1, le=64)
+    roughnessThreshold: float = Field(0.2, ge=0, le=1)
 
 
 class Gdpt(AlgorithmPipeline):
     configId = "Gdpt"
-    passSchemas = {"gdpt": GdptOptions, "gradientReconstruction": GradientOptions}
-    usesSampleOutput = False
-    shaderDirectory = "gdpt"
+    optionsType = GdptOptions
 
     def loadStages(self):
         self.trace = self.stage("sample", scene=True)
@@ -22,12 +27,12 @@ class Gdpt(AlgorithmPipeline):
         self.solver.allocate(self)
 
     def samplingSettings(self) -> tuple:
-        options = self.settings.passes.gdpt
+        options = self.options
         return options.accumulate, options.maxBounces, options.roughnessThreshold
 
     def drawControls(self):
+        options = self.options
         if imgui.collapsing_header("GDPT", imgui.TreeNodeFlags_.default_open):
-            options = self.settings.passes.gdpt
             _, options.accumulate = imgui.checkbox("Accumulate samples", options.accumulate)
             _, options.maxBounces = imgui.slider_int("Max bounces", options.maxBounces, 0, 20)
             _, options.samplesPerFrame = imgui.slider_int(
@@ -39,10 +44,10 @@ class Gdpt(AlgorithmPipeline):
             imgui.set_item_tooltip("This threshold classifies rough surfaces for path reconnection.")
 
         if imgui.collapsing_header("Gradient Reconstruction", imgui.TreeNodeFlags_.default_open):
-            GradientReconstruction.drawSettings(self.settings.passes.gradientReconstruction)
+            GradientReconstruction.drawSettings(options)
 
     def execute(self, encoder: spy.CommandEncoder):
-        options = self.settings.passes.gdpt
+        options = self.options
         if self.frameIndex == 0:
             self.sampleCount = 0
         firstSample = self.sampleCount
@@ -71,6 +76,4 @@ class Gdpt(AlgorithmPipeline):
                 batchWeight=options.samplesPerFrame / self.sampleCount if options.accumulate else 1.0,
             ),
         )
-        self.solver.reconstruct(
-            encoder, self.extent, self.settings.passes.gradientReconstruction, self.sample
-        )
+        self.solver.reconstruct(encoder, self.extent, options, self.sample)
