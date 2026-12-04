@@ -6,6 +6,7 @@ assets/**
 resource/*
 /test/
 tmp/
+imgui.ini
 
 # Personal TODO / note documents stay local.
 *[Tt][Oo][Dd][Oo]*.[Mm][Dd]
