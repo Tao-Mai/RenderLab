@@ -33,12 +33,12 @@
                 "gatherRadius": 0.009999999776482582
             },
             "PathReuse": {
-                "accumulate": true,
-                "maxBounces": 6,
-                "lightSamples": 1,
-                "grouping": "NRooks",
+                "accumulate": false,
+                "maxBounces": 5,
                 "reusePaths": true,
-                "shiftGroups": true
+                "grouping": "NRooks",
+                "shiftGroups": true,
+                "lightSamples": 1
             },
             "GdMlt": {
                 "alpha": 0.2,
