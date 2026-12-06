@@ -12,6 +12,8 @@
         }
     },
     "renderer": {
+        "width": 1200,
+        "height": 1080,
         "pipeline": "Minimal",
         "pipelines": {
             "Minimal": {

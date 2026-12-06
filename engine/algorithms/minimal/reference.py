@@ -20,7 +20,7 @@ def referenceStage(
     metadata: dict[str, Any] | None = None,
 ) -> ExperimentStage:
     pipeline = MinimalPathTracer(
-        context.device, PathTracerOptions(accumulate=True, maxBounces=maxBounces),
+        context.device, PathTracerOptions(accumulate=True, maxBounces=maxBounces), context.extent,
         sampleOffset=kReferenceSampleOffset,
     )
     pipeline.setScene(context.store, scene)

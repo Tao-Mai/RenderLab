@@ -8,6 +8,7 @@ from engine.algorithms.minimal.reference import kDefaultReferenceSpp, kReference
 from engine.algorithms.shared.experiments import kMaxExperimentSpp, pipelineStage, sampleBudget
 from engine.algorithms.shared.pipeline import Options
 from engine.experiment import ExperimentContext, ExperimentDefinition, ExperimentStage, evaluateImage
+from engine.scene import StandardMaterial
 
 
 kCheckpointSpp = 16
@@ -26,19 +27,37 @@ class MaterialEditSettings(Options):
     referenceSpp: int = Field(kDefaultReferenceSpp, ge=1, le=kMaxExperimentSpp, title="Reference spp")
 
 
+def _editableMaterial(context: ExperimentContext, materialId: str) -> StandardMaterial | None:
+    materials = context.scene.materials
+    if materialId:
+        material = materials.get(materialId)
+        return material if material is not None and material.specularTexture is None else None
+
+    return next(
+        (material for material in materials.values() if not material.isEmissive and material.specularTexture is None),
+        None,
+    )
+
+
+def _validateMaterialEdit(
+    context: ExperimentContext, settings: MaterialEditSettings, _options: ControlOptions
+) -> str | None:
+    material = _editableMaterial(context, settings.materialId)
+    if material is None:
+        if settings.materialId:
+            return f"Material {settings.materialId!r} must have editable roughness"
+        return "Scene has no material with editable roughness"
+    if material.roughness == settings.roughness:
+        return f"Material {material.id!r} already has roughness {settings.roughness:g}"
+    return None
+
+
 def materialEditStages(
     context: ExperimentContext, settings: MaterialEditSettings, options: ControlOptions
 ) -> Generator[ExperimentStage, None, None]:
-    materials = context.scene.materials
-    materialId = settings.materialId or next(
-        (key for key, material in materials.items() if not material.isEmissive and material.specularTexture is None),
-        "",
-    )
-    material = materials.get(materialId)
-    if material is None or material.specularTexture is not None:
-        raise ValueError(f"Material {materialId!r} must have editable roughness")
-    if material.roughness == settings.roughness:
-        raise ValueError(f"Material {materialId!r} already has roughness {settings.roughness:g}")
+    material = _editableMaterial(context, settings.materialId)
+    assert material is not None  # Validated before the stages are created.
+    materialId = material.id
 
     base = options.model_copy(update={
         "accumulate": True, "mode": "ReRendering", "reconstruction": settings.reconstruction,
@@ -48,12 +67,12 @@ def materialEditStages(
     edited = material.withSurfaceParameters(color, settings.roughness, material.indexOfRefraction)
     edit = {"materialId": materialId, "before": material.roughness, "after": edited.roughness}
     editedScene = copy(context.scene)
-    editedScene.materials = {**materials, materialId: edited}
+    editedScene.materials = {**context.scene.materials, materialId: edited}
     yield referenceStage(
         context, editedScene, base.maxBounces, settings.referenceSpp, metadata={"roughnessEdit": edit},
     )
 
-    pipeline = ControlVariates(context.device, base)
+    pipeline = ControlVariates(context.device, base, context.extent)
     pipeline.setScene(context.store, context.scene)
     yield pipelineStage(
         context, "Control capture", pipeline, sampleBudget(lambda: pipeline.controlCount, settings.controlSpp),
@@ -67,4 +86,6 @@ def materialEditStages(
     )
 
 
-kMaterialEditExperiment = ExperimentDefinition("Material re-rendering", MaterialEditSettings, materialEditStages)
+kMaterialEditExperiment = ExperimentDefinition(
+    "Material re-rendering", MaterialEditSettings, materialEditStages, validateStart=_validateMaterialEdit
+)

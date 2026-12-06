@@ -24,6 +24,8 @@ class SceneConfig(BaseModel):
 class RendererConfig(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
+    width: int = Field(gt=0, strict=True)
+    height: int = Field(gt=0, strict=True)
     pipeline: str
     pipelines: Any = Field(default_factory=dict)
 

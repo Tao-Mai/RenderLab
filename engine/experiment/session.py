@@ -1,8 +1,9 @@
+from contextlib import ExitStack
 from enum import Enum
 from time import perf_counter
-from typing import Generator
+from typing import Callable, Generator
 
-import slangpy as spy
+import numpy as np
 
 from engine.experiment.definition import (
     ExperimentContext,
@@ -25,18 +26,15 @@ class RunStatus(Enum):
 
 
 class ExperimentSession:
-    """Advance experiment stages with one measured submission in flight."""
+    """Advance experiment stages and record results from completed renders."""
 
-    def __init__(self, device: spy.Device):
-        self.device = device
+    def __init__(self):
         self.result: ExperimentResult | None = None
         self.status = RunStatus.Idle
         self.detail = ""
         self.progress: StageProgress | None = None
         self._stages: Generator[ExperimentStage, None, None] | None = None
         self._stage: ExperimentStage | None = None
-        self._pending: tuple[int, spy.Texture] | None = None
-        self._timing: spy.QueryPool | None = None
         self._frames = 0
         self._gpuSeconds = 0.0
 
@@ -45,8 +43,8 @@ class ExperimentSession:
         return self.status is RunStatus.Running
 
     @property
-    def activeStage(self) -> str | None:
-        return self._stage.name if self._stage is not None else None
+    def activeStage(self) -> ExperimentStage | None:
+        return self._stage
 
     def start(
         self,
@@ -55,49 +53,62 @@ class ExperimentSession:
         pipelineId: str,
         settings: SettingsT,
         options: PipelineOptionsT,
-    ) -> ExperimentResult:
+    ) -> str | None:
+        """Start a run, returning a reason if the request is rejected."""
+        if self.running:
+            return "An experiment is already running"
+
         settingsCopy = settings.model_copy(deep=True)
         optionsCopy = options.model_copy(deep=True)
+        if definition.validateStart is not None:
+            rejection = definition.validateStart(context, settingsCopy, optionsCopy)
+            if rejection is not None:
+                return rejection
+
         result = createExperimentResult(context, pipelineId, definition, settingsCopy)
         stages = definition.stages(context, settingsCopy, optionsCopy)
 
-        try:
+        with ExitStack() as cleanup:
+            cleanup.callback(stages.close)
             started = perf_counter()
             stage = next(stages, None)
             setupSeconds = perf_counter() - started
             if stage is None:
                 raise ValueError("The experiment has no stages")
             self._validateStage(stage, result)
-            if self._timing is None:
-                self._timing = self.device.create_query_pool(spy.QueryType.timestamp, 2)
-            self.cancel()
-        except BaseException:
-            stages.close()
-            raise
+            cleanup.pop_all()
 
         self._stages = stages
         self.result = result
         self.status = RunStatus.Running
         self.detail = ""
         self._beginStage(stage, setupSeconds)
-        return result
+        return None
 
     def cancel(self, reason: str = ""):
         if self.running:
             self._stop(RunStatus.Cancelled, reason)
 
+    def fail(self, detail: str):
+        if self._stage is not None:
+            detail = f"{self._stage.name}: {detail}"
+        self._stop(RunStatus.Failed, detail)
+
     def _stop(self, status: RunStatus, detail: str = ""):
-        if self._pending is not None:
-            self.device.wait_for_submit(self._pending[0])
         stages = self._stages
-        self._pending = None
         self._stage = None
         self._stages = None
         self.progress = None
         self.status = status
         self.detail = detail
+
         if stages is not None:
-            stages.close()
+            try:
+                stages.close()
+            except (ValueError, RuntimeError, OSError) as error:
+                self.status = RunStatus.Failed
+                cleanupError = f"Closing experiment stages: {error}"
+                self.detail = f"{detail}\n{cleanupError}" if detail else cleanupError
 
     def _validateStage(self, stage: ExperimentStage, result: ExperimentResult):
         if stage.name in result.stages:
@@ -125,43 +136,21 @@ class ExperimentSession:
         self._validateStage(stage, self.result)
         self._beginStage(stage, setupSeconds)
 
-    def tick(self):
-        if not self.running:
-            return
+    def acceptFrame(self, gpuSeconds: float, readPixels: Callable[[], np.ndarray]):
+        if self._stage is None:
+            raise RuntimeError("No experiment stage is running")
 
-        try:
-            if self._pending is not None:
-                submitId, image = self._pending
-                if not self.device.is_submit_finished(submitId):
-                    return
-                self._pending = None
-                self._finishFrame(image)
-                if self.progress.finished:
-                    self._advanceStage()
-
-            if self._stage is not None:
-                self._timing.reset()
-                encoder = self.device.create_command_encoder()
-                encoder.write_timestamp(self._timing, 0)
-                image = self._stage.render(encoder)
-                encoder.write_timestamp(self._timing, 1)
-                self._pending = (self.device.submit_command_buffer(encoder.finish()), image)
-        except (ValueError, RuntimeError, OSError) as error:
-            detail = f"{self.activeStage}: {error}" if self.activeStage is not None else str(error)
-            self._stop(RunStatus.Failed, detail)
-
-    def _finishFrame(self, image: spy.Texture):
-        start, end = self._timing.get_timestamp_results(0, 2)
-        self._gpuSeconds += max(0.0, end - start)
+        self._gpuSeconds += gpuSeconds
         self._frames += 1
         self.progress = self._stage.progress(FrameProgress(self._frames, self._gpuSeconds))
         if self.progress.finished or self.progress.checkpoint:
-            self._captureCheckpoint(image, self.progress)
+            self._captureCheckpoint(readPixels(), self.progress)
+        if self.progress.finished:
+            self._advanceStage()
 
-    def _captureCheckpoint(self, image: spy.Texture, progress: StageProgress):
+    def _captureCheckpoint(self, pixels: np.ndarray, progress: StageProgress):
         stage = self._stage
         results = self.result.stages
-        pixels = image.to_numpy()
         metrics = {}
         if stage.evaluate is not None:
             reference = results[stage.reference].pixels if stage.reference is not None else None

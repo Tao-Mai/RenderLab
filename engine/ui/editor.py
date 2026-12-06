@@ -134,21 +134,18 @@ class Editor:
         self._actions = EditorActions()
         return actions
 
-    def beginFrame(
-        self, width: int, height: int, deltaSeconds: float, camera: Camera
-    ) -> imgui.internal.ImRect:
+    def beginFrame(self, target: spy.Texture, deltaSeconds: float, camera: Camera):
+        width, height = target.width, target.height
         self.ui.begin_frame(width, height)
         begin_frame(width, height, deltaSeconds)
         self.input.updateCamera(camera, deltaSeconds)
-
-        dock = self.dockPanels()
-        return imgui.internal.dock_builder_get_central_node(dock).rect()
 
     def dockPanels(self) -> int:
         viewport = imgui.get_main_viewport()
         flags = (
             imgui.DockNodeFlags_.passthru_central_node
             | imgui.DockNodeFlags_.no_docking_over_central_node
+            | imgui.DockNodeFlags_.no_resize
         )
         dock = imgui.dock_space_over_viewport(0, viewport, flags)
         if self.editorDock:
@@ -235,7 +232,7 @@ class Editor:
         if drawResetButton("##ResetPipeline", buttonSize):
             self._actions.resetPipeline = True
         imgui.set_item_tooltip("Reset pipeline defaults")
-        drawPipelineControls(pipeline)
+        self._actions.pipelineOptionsChanged = drawPipelineControls(pipeline)
         imgui.end_disabled()
 
         self.experimentPanel.draw(pipeline, session, self._actions)
@@ -251,7 +248,6 @@ class Editor:
         pipeline: AlgorithmPipeline,
         session: ExperimentSession,
         sceneImage: spy.Texture,
-        sceneRect: imgui.internal.ImRect,
         profiler: GpuProfiler | None = None,
     ):
         if profiler is None or not profiler.timings:
@@ -271,6 +267,8 @@ class Editor:
                 self.gpuTimings = list(profiler.timings)
                 self.gpuTotalMs = profiler.totalMs
 
+        dock = self.dockPanels()
+        sceneRect = imgui.internal.dock_builder_get_central_node(dock).rect()
         viewport = imgui.get_main_viewport()
         background = imgui.get_background_draw_list(viewport)
         background.add_rect_filled(

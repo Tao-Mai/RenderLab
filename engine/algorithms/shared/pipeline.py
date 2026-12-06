@@ -115,16 +115,25 @@ class AlgorithmPipeline:
         if cls.configId:
             kAlgorithms[cls.configId] = cls
 
-    def __init__(self, device: spy.Device, options: Options):
+    def __init__(self, device: spy.Device, options: Options, extent: tuple[int, int]):
+        width, height = extent
+        if width <= 0 or height <= 0:
+            raise ValueError(f"Invalid render extent {extent}")
+
         self.device = device
         self.options = options
-        self.extent = None
-        self.layout = None
+        self.extent = extent
         self.lastSamplingSettings = None
         self.frameIndex = 0
         self.historyLength = 0
         self.history = None
         self.profiler: GpuProfiler | None = None
+
+        self.sample = self.image()
+        if self.usesVBuffer:
+            self.hit = self.image(spy.Format.rgba32_uint)
+            self.motion = self.image(spy.Format.rg32_float)
+
         self.toneMap = ToneMapPass(device)
         self.accumulator = (
             device.create_compute_kernel(
@@ -169,15 +178,17 @@ class AlgorithmPipeline:
         self.loadStages()
 
         reflection = self.sceneStages[0].program.reflection.gScene
+        width, height = self.extent
         # Release the previous geometry and textures before allocating the replacement scene.
         self.scene = None
-        self.scene = GpuScene(self.device, self.session, reflection, store, scene)
+        self.scene = GpuScene(self.device, self.session, reflection, store, scene, width / height)
         for stage in self.sceneStages:
             if stage.rays:
                 stage.rays.vars.gScene = self.scene.parameters
             else:
                 stage.sceneParameters = self.scene.parameters
-        self.extent = None
+
+        self._allocateResources(self.resourceSettings())
 
     def image(self, fmt: spy.Format = spy.Format.rgba32_float) -> spy.Texture:
         return self.device.create_texture(
@@ -198,6 +209,17 @@ class AlgorithmPipeline:
 
     def resourceSettings(self) -> tuple:
         return ()
+
+    def _allocateResources(self, settings: tuple):
+        width, height = self.extent
+        self.allocate(width * height)
+        self._allocatedResourceSettings = settings
+        self.resetAccumulation()
+
+    def updateResources(self):
+        settings = self.resourceSettings()
+        if settings != self._allocatedResourceSettings:
+            self._allocateResources(settings)
 
     def samplingSettings(self) -> tuple:
         if isinstance(self.options, SampleOptions):
@@ -229,49 +251,33 @@ class AlgorithmPipeline:
     def render(
         self,
         encoder: spy.CommandEncoder,
-        width: int,
-        height: int,
         camera: Camera,
         profiler: GpuProfiler | None = None,
     ) -> spy.Texture:
-        radiance = self.renderRadiance(encoder, width, height, camera, profiler)
+        radiance = self.renderRadiance(encoder, camera, profiler)
         with self.profile(encoder, "tone_map"):
             return self.toneMap(encoder, radiance)
 
     def renderRadiance(
         self,
         encoder: spy.CommandEncoder,
-        width: int,
-        height: int,
         camera: Camera,
         profiler: GpuProfiler | None = None,
     ) -> spy.Texture:
         self.profiler = profiler
-        extent = (width, height)
-        layout = self.resourceSettings()
-        if extent != self.extent or layout != self.layout:
-            self.extent = extent
-            self.layout = layout
-            self.frameIndex = self.historyLength = 0
-            self.history = None
-            self.sample = self.image()
-            if self.usesVBuffer:
-                self.hit = self.image(spy.Format.rgba32_uint)
-                self.motion = self.image(spy.Format.rg32_float)
-            self.allocate(width * height)
 
         sampling = self.samplingSettings()
         if sampling != self.lastSamplingSettings:
             self.frameIndex = self.historyLength = 0
             self.lastSamplingSettings = sampling
 
-        if self.scene.updateCamera(camera, extent):
+        if self.scene.updateCamera(camera):
             self.historyLength = 0
             if not self.reprojectsHistory:
                 self.frameIndex = 0
 
         if self.usesVBuffer:
-            self.vbuffer(encoder, extent, hitImage=self.hit, gMotionVector=self.motion)
+            self.vbuffer(encoder, self.extent, hitImage=self.hit, gMotionVector=self.motion)
         self.execute(encoder)
         self.frameIndex = (self.frameIndex + 1) & kU32Mask
         self.radiance = self.sample
@@ -283,7 +289,7 @@ class AlgorithmPipeline:
             with self.profile(encoder, "accumulate"):
                 self.accumulator.dispatch(
                     command_encoder=encoder,
-                    thread_count=(width, height, 1),
+                    thread_count=(*self.extent, 1),
                     vars=dict(
                         sourceColor=self.sample,
                         accumulatedColor=self.history,

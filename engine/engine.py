@@ -1,6 +1,6 @@
 from collections import deque
 from pathlib import Path
-from time import perf_counter, sleep
+from time import perf_counter
 
 import slangpy as spy
 
@@ -15,7 +15,20 @@ from engine.ui.actions import EditorActions, StartExperiment
 
 
 kMaxFramesInFlight = 2
-kSuspendedPollSeconds = 0.05
+
+
+class _FrameClock:
+    def __init__(self):
+        self.reset()
+
+    def reset(self):
+        self._previous = perf_counter()
+
+    def tick(self) -> float:
+        now = perf_counter()
+        dt = now - self._previous
+        self._previous = now
+        return dt
 
 
 class Engine:
@@ -24,21 +37,34 @@ class Engine:
     ):
         self.config = EngineConfig.load(configPath)
         self.device = createDevice()
-        self.settings = self.config.editor
         self.renderer = self.config.renderer
         self.config.bindPipelines(PipelineConfigs)
         activePipeline = pipelineName(selectedPipeline or self.renderer.pipeline)
 
-        self.window = EditorWindow(self.settings.width, self.settings.height, self.settings.title)
+        editorConfig = self.config.editor
+        self.window = EditorWindow(editorConfig.width, editorConfig.height, editorConfig.title)
+        self.surface = self.device.create_surface(self.window)
+        self.surface.configure(
+            self.window.width,
+            self.window.height,
+            desired_image_count=kMaxFramesInFlight + 1,
+            vsync=True,
+        )
+
         self.sceneManager = SceneManager(AssetStore(self.config.assetRoot), self.config.scene)
-        self.pipeline = createPipeline(self.device, self.renderer.pipelines, activePipeline)
+        self.pipeline = createPipeline(
+            self.device,
+            self.renderer.pipelines,
+            activePipeline,
+            (self.renderer.width, self.renderer.height),
+        )
         self.pipeline.setScene(self.sceneManager.store, self.sceneManager.active)
-        self.experiment = ExperimentSession(self.device)
+        self.experiment = ExperimentSession()
+        self._experimentSubmission: tuple[int, spy.Texture] | None = None
+        self._experimentTiming: spy.QueryPool | None = None
         self._imagePresenter = ImagePresenter(self.device)
         self._lastLiveImage: spy.Texture | None = None
 
-        self.surface = self.device.create_surface(self.window)
-        self.extent = None
         self.inFlight = deque()
         self.profiler = GpuProfiler(self.device, kMaxFramesInFlight)
         self._hotReloadToken = self.device.register_shader_hot_reload_callback(self._onShaderReload)
@@ -46,17 +72,76 @@ class Engine:
 
     def _onShaderReload(self, _):
         self.pipeline.resetAccumulation()
-        self.experiment.cancel("Shader reloaded")
+        self._stopExperiment("Shader reloaded")
 
-    def _startExperiment(self, request: StartExperiment, context: ExperimentContext):
+    def _startExperiment(self, request: StartExperiment):
+        scene = self.sceneManager.active
+        context = ExperimentContext(
+            self.device, self.sceneManager.store, scene, scene.camera.snapshot(), self.pipeline.extent
+        )
+
         try:
-            self.experiment.start(
+            rejection = self.experiment.start(
                 request.definition, context, self.pipeline.configId, request.settings, self.pipeline.options
             )
         except (ValueError, RuntimeError, OSError) as error:
             self.editor.experimentPanel.feedback = f"Start failed: {error}"
+            return
+
+        if rejection is not None:
+            self.editor.experimentPanel.feedback = rejection
         else:
             self.editor.experimentPanel.viewStarted()
+
+    def _stopExperiment(self, detail: str = "", *, failed: bool = False):
+        submission = self._experimentSubmission
+        self._experimentSubmission = None
+        if submission is not None:
+            submitId, _ = submission
+            try:
+                self.device.wait_for_submit(submitId)
+            except (ValueError, RuntimeError, OSError) as error:
+                self._experimentTiming = None
+                cleanupError = f"Waiting for GPU submission {submitId}: {error}"
+                detail = f"{detail}\n{cleanupError}" if detail else cleanupError
+                failed = True
+
+        if failed:
+            self.experiment.fail(detail)
+        else:
+            self.experiment.cancel(detail)
+
+    def _advanceExperiment(self):
+        if not self.experiment.running:
+            return
+
+        timing = self._experimentTiming
+        try:
+            if self._experimentSubmission is not None:
+                submitId, image = self._experimentSubmission
+                if not self.device.is_submit_finished(submitId):
+                    return
+
+                self._experimentSubmission = None
+                assert timing is not None
+                start, end = timing.get_timestamp_results(0, 2)
+                self.experiment.acceptFrame(max(0.0, end - start), image.to_numpy)
+
+            stage = self.experiment.activeStage
+            if stage is None:
+                return
+            if timing is None:
+                timing = self.device.create_query_pool(spy.QueryType.timestamp, 2)
+                self._experimentTiming = timing
+
+            timing.reset()
+            encoder = self.device.create_command_encoder()
+            encoder.write_timestamp(timing, 0)
+            image = stage.pipeline.renderRadiance(encoder, stage.camera)
+            encoder.write_timestamp(timing, 1)
+            self._experimentSubmission = (self.device.submit_command_buffer(encoder.finish()), image)
+        except (ValueError, RuntimeError, OSError) as error:
+            self._stopExperiment(str(error), failed=True)
 
     def _saveExperiment(self):
         try:
@@ -68,7 +153,7 @@ class Engine:
 
     def _applyActions(self, actions: EditorActions):
         if actions.cancelExperiment:
-            self.experiment.cancel()
+            self._stopExperiment()
         if actions.saveExperiment and self.experiment.status is RunStatus.Completed:
             self._saveExperiment()
 
@@ -98,79 +183,54 @@ class Engine:
             self.sceneManager.setLayer(actions.layerId)
             reloadGpu = True
 
-        if actions.pipelineName is not None:
+        if reloadGpu or actions.pipelineName is not None:
             self.device.wait_for_idle()
             self.profiler.reset()
-            self.pipeline = createPipeline(
-                self.device, self.renderer.pipelines, actions.pipelineName
-            )
-            self.renderer.pipeline = actions.pipelineName
+            if actions.pipelineName is not None:
+                self.pipeline = createPipeline(
+                    self.device, self.renderer.pipelines, actions.pipelineName, self.pipeline.extent
+                )
+                self.renderer.pipeline = actions.pipelineName
             self.pipeline.setScene(self.sceneManager.store, self.sceneManager.active)
-        elif reloadGpu:
-            self.device.wait_for_idle()
-            self.profiler.reset()
-            self.pipeline.setScene(self.sceneManager.store, self.sceneManager.active)
+        elif actions.pipelineOptionsChanged or actions.resetPipeline:
+            self.pipeline.updateResources()
 
-    def renderFrame(self, deltaSeconds: float):
-        extent = (self.window.width, self.window.height)
-        if not all(extent):
-            sleep(kSuspendedPollSeconds)
-            return
-
-        if extent != self.extent:
-            self.device.wait_for_idle()
-            self.surface.configure(*extent, desired_image_count=kMaxFramesInFlight + 1, vsync=True)
-            self.settings.width, self.settings.height = extent
-            self.extent = extent
-
-        try:
-            target = self.surface.acquire_next_image()
-        except RuntimeError:
-            self.window.process_events()
-            if self.window.should_close() or extent != (self.window.width, self.window.height):
-                return
-            raise
-
+    def _updateFrame(self):
         actions = self.editor.takeActions()
         self._applyActions(actions)
-        scene = self.sceneManager.active
+
         startExperiment = actions.startExperiment if actions.pipelineName is None else None
+        self.editor.input.locked = self.experiment.running or startExperiment is not None
         if startExperiment is not None:
             self.editor.input.reset()
-        self.editor.input.locked = self.experiment.running or startExperiment is not None
-        sceneRect = self.editor.beginFrame(target.width, target.height, deltaSeconds, scene.camera)
-        width, height = max(1, int(sceneRect.get_width())), max(1, int(sceneRect.get_height()))
+            self._startExperiment(startExperiment)
 
-        if len(self.inFlight) == kMaxFramesInFlight:
-            self.device.wait_for_submit(self.inFlight.popleft())
+        self._advanceExperiment()
 
-        if startExperiment is not None:
-            self._startExperiment(
-                startExperiment,
-                ExperimentContext(self.device, self.sceneManager.store, scene, scene.camera.snapshot(), width, height),
-            )
-        self.experiment.tick()
-
-        self.profiler.beginFrame()
-        encoder = self.device.create_command_encoder()
-
+    def _renderViewport(self, encoder: spy.CommandEncoder) -> spy.Texture:
         preview = self.editor.experimentPanel.preview(self.pipeline.configId, self.experiment)
         output = self._imagePresenter.render(encoder, preview)
-        if output is None and self.experiment.running:
-            output = self._lastLiveImage
-        if output is None:
-            output = self.pipeline.render(encoder, width, height, scene.camera, self.profiler)
-            self._lastLiveImage = output
+        if output is not None:
+            return output
+        if self.experiment.running and self._lastLiveImage is not None:
+            return self._lastLiveImage
 
+        camera = self.sceneManager.active.camera
+        self._lastLiveImage = self.pipeline.render(encoder, camera, self.profiler)
+        return self._lastLiveImage
+
+    def renderFrame(self, target: spy.Texture, dt: float):
+        self.profiler.beginFrame()
+        encoder = self.device.create_command_encoder()
+        output = self._renderViewport(encoder)
         self.editor.render(
             target,
             encoder,
-            deltaSeconds,
+            dt,
             self.sceneManager,
             self.pipeline,
             self.experiment,
             output,
-            sceneRect,
             self.profiler,
         )
 
@@ -179,23 +239,34 @@ class Engine:
         self.surface.present()
 
     def run(self):
-        previous = perf_counter()
+        clock = _FrameClock()
         while True:
             self.window.process_events()
             if self.window.should_close():
                 break
 
-            now = perf_counter()
+            if self.window.minimized:
+                self.window.waitForEvents()
+                clock.reset()
+                continue
+
+            dt = clock.tick()
             self.device.hot_reload_check()
-            self.renderFrame(now - previous)
-            previous = now
+
+            if len(self.inFlight) == kMaxFramesInFlight:
+                self.device.wait_for_submit(self.inFlight.popleft())
+            self._updateFrame()
+
+            target = self.surface.acquire_next_image()
+            self.editor.beginFrame(target, dt, self.sceneManager.active.camera)
+            self.renderFrame(target, dt)
 
         self.config.save()
 
     def close(self):
         try:
             self.device.unregister_shader_hot_reload_callback(self._hotReloadToken)
-            self.experiment.cancel()
+            self._stopExperiment()
             self.device.wait_for_idle()
             self.editor.close()
             self.surface.unconfigure()

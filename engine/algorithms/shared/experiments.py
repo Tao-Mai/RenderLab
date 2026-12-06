@@ -25,7 +25,8 @@ def pipelineStage(
 ) -> ExperimentStage:
     return ExperimentStage(
         name=name,
-        render=lambda encoder: pipeline.renderRadiance(encoder, context.width, context.height, context.camera),
+        pipeline=pipeline,
+        camera=context.camera,
         progress=progress,
         metadata={"pipeline": pipeline.configId, "options": pipeline.options.model_dump(mode="json"), **(metadata or {})},
         reference=reference,

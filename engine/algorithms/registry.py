@@ -39,5 +39,7 @@ def pipelineName(value: str) -> str:
     raise ValueError(f"Unknown pipeline {value!r}. Choose from {', '.join(kPipelineNames)}")
 
 
-def createPipeline(device: spy.Device, pipelines: BaseModel, name: str) -> AlgorithmPipeline:
-    return kAlgorithms[name](device, getattr(pipelines, name))
+def createPipeline(
+    device: spy.Device, pipelines: BaseModel, name: str, extent: tuple[int, int]
+) -> AlgorithmPipeline:
+    return kAlgorithms[name](device, getattr(pipelines, name), extent)

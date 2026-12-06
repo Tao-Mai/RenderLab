@@ -1,3 +1,4 @@
+import logging
 import os
 from itertools import count
 from pathlib import Path
@@ -5,6 +6,9 @@ from tempfile import TemporaryDirectory, mkdtemp
 
 from engine.common import AssetBase, writeJson
 from engine.scene import AssetStore
+
+
+logger = logging.getLogger(__name__)
 
 
 class ImportBatch:
@@ -23,20 +27,33 @@ class ImportBatch:
         return self
 
     def __exit__(self, errorType, error, traceback):
-        published = []
+        if errorType is not None:
+            self._cleanupFailedImport()
+            return
+
+        published: list[Path] = []
         try:
-            if errorType is None:
-                for relative in self.files:
-                    destination = self.store.root / relative
-                    destination.parent.mkdir(parents=True, exist_ok=True)
-                    os.link(self.stage / relative, destination)
-                    published.append(destination)
+            for relative in self.files:
+                destination = self.store.root / relative
+                destination.parent.mkdir(parents=True, exist_ok=True)
+                os.link(self.stage / relative, destination)
+                published.append(destination)
         except BaseException:
             for path in reversed(published):
-                path.unlink()
+                try:
+                    path.unlink(missing_ok=True)
+                except OSError as rollbackError:
+                    logger.error("Could not remove published asset %s: %s", path, rollbackError)
+            self._cleanupFailedImport()
             raise
-        finally:
+
+        self.temporary.cleanup()
+
+    def _cleanupFailedImport(self):
+        try:
             self.temporary.cleanup()
+        except OSError as error:
+            logger.error("Could not clean import staging directory %s: %s", self.stage, error)
 
     def nextId(self, assetType: type[AssetBase], name: str) -> str:
         folder = assetType.folder

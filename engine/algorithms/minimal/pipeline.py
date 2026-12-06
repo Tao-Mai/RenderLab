@@ -29,8 +29,10 @@ class MinimalPathTracer(AlgorithmPipeline):
     optionsType = PathTracerOptions
     usesVBuffer = True
 
-    def __init__(self, device: spy.Device, options: PathTracerOptions, *, sampleOffset: int = 0):
-        super().__init__(device, options)
+    def __init__(
+        self, device: spy.Device, options: PathTracerOptions, extent: tuple[int, int], *, sampleOffset: int = 0
+    ):
+        super().__init__(device, options, extent)
         self.sampleOffset = sampleOffset
 
     def experiments(self) -> tuple["ExperimentDefinition", ...]:

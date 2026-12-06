@@ -23,7 +23,7 @@ def convergenceStages(
     candidate = options.model_copy(update={"accumulate": True})
     yield referenceStage(context, context.scene, candidate.maxBounces, settings.referenceSpp)
 
-    pipeline = MinimalPathTracer(context.device, candidate)
+    pipeline = MinimalPathTracer(context.device, candidate, context.extent)
     pipeline.setScene(context.store, context.scene)
     yield pipelineStage(
         context, "Path tracer", pipeline,

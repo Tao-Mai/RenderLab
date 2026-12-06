@@ -149,14 +149,15 @@ class ExperimentPanel:
                 imgui.text_wrapped(f"{visibleResult.name} | {session.status.value}")
                 if session.detail:
                     imgui.text_wrapped(session.detail)
-                if session.running:
+                stage = session.activeStage
+                if stage is not None:
                     if imgui.button("Cancel experiment"):
                         actions.cancelExperiment = True
                     progress = session.progress
                     label = (
-                        session.activeStage
+                        stage.name
                         if progress is None
-                        else f"{session.activeStage} | {progress.work} {progress.unit}"
+                        else f"{stage.name} | {progress.work} {progress.unit}"
                     )
                     imgui.text_unformatted(label)
 

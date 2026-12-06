@@ -203,12 +203,13 @@ class GpuScene:
         reflection: spy.ReflectionCursor,
         store: AssetStore,
         scene: SceneAssets,
+        aspectRatio: float,
     ):
         self.device = device
         self.parameters = device.create_shader_object(reflection.type_layout.element_type_layout)
         self._fields = spy.ShaderCursor(self.parameters)
         self.cameraData = self._fields.camera.data
-        self.cameraExtent: tuple[int, int] | None = None
+        self._aspectRatio = aspectRatio
         self.lastCamera: Camera | None = None
         self.viewProj: spy.float4x4 | None = None
 
@@ -321,33 +322,29 @@ class GpuScene:
     def updateMaterial(self, material: StandardMaterial):
         self._fields.materials.materialData = self.materials.updateMaterial(self.device, material)
 
-    def updateCamera(self, camera: Camera, extent: tuple[int, int]) -> bool:
-        resetHistory = extent != self.cameraExtent
-        changed = resetHistory or camera != self.lastCamera
+    def updateCamera(self, camera: Camera) -> bool:
         previousCamera = self.lastCamera
         previousViewProj = self.viewProj
+        changed = camera != previousCamera
 
         data = self.cameraData
         if changed:
-            width, height = extent
-            aspect = width / height
             forward, right, up = camera.axes()
             halfHeight = math.tan(math.radians(camera.fieldOfView) / 2)
             view = camera.viewMatrix()
-            self.viewProj = camera.projectionMatrix(aspect) @ view
+            self.viewProj = camera.projectionMatrix(self._aspectRatio) @ view
 
             data.viewMat = view
             data.viewProjMat = self.viewProj
             data.posW = camera.position
             data.nearZ, data.farZ = camera.nearPlane, camera.farPlane
-            data.cameraU = right * (halfHeight * aspect)
+            data.cameraU = right * (halfHeight * self._aspectRatio)
             data.cameraV = up * halfHeight
             data.cameraW = forward
 
             self.lastCamera = camera.snapshot()
-            self.cameraExtent = extent
 
         # Advance motion history even on the first stationary frame after a move.
-        data.prevViewProjMat = self.viewProj if resetHistory else previousViewProj
-        data.prevPosW = camera.position if resetHistory else previousCamera.position
+        data.prevViewProjMat = self.viewProj if previousCamera is None else previousViewProj
+        data.prevPosW = camera.position if previousCamera is None else previousCamera.position
         return changed

@@ -78,7 +78,7 @@ def createExperimentResult(
             "scene": context.scene.id,
             "layer": context.scene.layer.id if context.scene.layer else "",
             "camera": context.camera.model_dump(mode="json"),
-            "resolution": [context.width, context.height],
+            "resolution": list(context.extent),
             "adapter": context.device.info.adapter_name,
             "revision": _gitRevision(),
         },

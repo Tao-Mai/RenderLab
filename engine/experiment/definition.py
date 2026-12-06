@@ -1,11 +1,14 @@
 from dataclasses import dataclass
-from typing import Any, Callable, Generator, Generic, TypeVar
+from typing import TYPE_CHECKING, Any, Callable, Generator, Generic, TypeVar
 
 import numpy as np
 import slangpy as spy
 from pydantic import BaseModel
 
 from engine.scene import AssetStore, Camera, SceneAssets
+
+if TYPE_CHECKING:
+    from engine.algorithms.shared.pipeline import AlgorithmPipeline
 
 
 SettingsT = TypeVar("SettingsT", bound=BaseModel)
@@ -19,8 +22,7 @@ class ExperimentContext:
     store: AssetStore
     scene: SceneAssets
     camera: Camera
-    width: int
-    height: int
+    extent: tuple[int, int]
 
 
 @dataclass(frozen=True)
@@ -40,7 +42,8 @@ class StageProgress:
 @dataclass(frozen=True)
 class ExperimentStage:
     name: str
-    render: Callable[[spy.CommandEncoder], spy.Texture]
+    pipeline: "AlgorithmPipeline"
+    camera: Camera
     progress: Callable[[FrameProgress], StageProgress]
     metadata: dict[str, Any]
     reference: str | None = None
@@ -52,3 +55,4 @@ class ExperimentDefinition(Generic[SettingsT, PipelineOptionsT]):
     name: str
     settingsType: type[SettingsT]
     stages: Callable[[ExperimentContext, SettingsT, PipelineOptionsT], Generator[ExperimentStage, None, None]]
+    validateStart: Callable[[ExperimentContext, SettingsT, PipelineOptionsT], str | None] | None = None

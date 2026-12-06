@@ -22,6 +22,7 @@ class EditorActions:
     captureCamera: bool = False
     loadCameraIndex: int | None = None
     resetPipeline: bool = False
+    pipelineOptionsChanged: bool = False
     startExperiment: StartExperiment | None = None
     cancelExperiment: bool = False
     saveExperiment: bool = False

@@ -19,16 +19,22 @@ class TemporalReuseSettings(Options):
     )
 
 
+def _validateTemporalReuse(
+    _context: ExperimentContext, _settings: TemporalReuseSettings, options: RestirPtOptions
+) -> str | None:
+    if options.indirectOnly or options.maxBounces == 0:
+        return "Temporal reuse ablation requires full lighting and at least one indirect bounce"
+    return None
+
+
 def temporalReuseStages(
     context: ExperimentContext, settings: TemporalReuseSettings, options: RestirPtOptions
 ) -> Generator[ExperimentStage, None, None]:
     base = options.model_copy(update={"accumulate": True})
-    if base.indirectOnly or base.maxBounces == 0:
-        raise ValueError("Temporal reuse ablation requires full lighting and at least one indirect bounce")
     yield referenceStage(context, context.scene, base.maxBounces, settings.referenceSpp)
 
     for enabled, name in ((False, "Temporal reuse off"), (True, "Temporal reuse on")):
-        pipeline = RestirPT(context.device, base.model_copy(update={"temporalReuse": enabled}))
+        pipeline = RestirPT(context.device, base.model_copy(update={"temporalReuse": enabled}), context.extent)
         pipeline.setScene(context.store, context.scene)
         yield pipelineStage(
             context, name, pipeline, timeBudget(settings.gpuSeconds, kTimeCheckpoints),
@@ -37,4 +43,6 @@ def temporalReuseStages(
         pipeline = None
 
 
-kTemporalReuseExperiment = ExperimentDefinition("Temporal reuse ablation", TemporalReuseSettings, temporalReuseStages)
+kTemporalReuseExperiment = ExperimentDefinition(
+    "Temporal reuse ablation", TemporalReuseSettings, temporalReuseStages, validateStart=_validateTemporalReuse
+)

@@ -80,8 +80,8 @@ class ControlVariates(AlgorithmPipeline):
     displayName = "Image Space Control Variates"
     optionsType = ControlOptions
 
-    def __init__(self, device: spy.Device, options: ControlOptions):
-        super().__init__(device, options)
+    def __init__(self, device: spy.Device, options: ControlOptions, extent: tuple[int, int]):
+        super().__init__(device, options, extent)
         self.sampleCount = 0
         self.controlCount = 0
         self.edited = False

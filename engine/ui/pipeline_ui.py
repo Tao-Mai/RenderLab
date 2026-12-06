@@ -64,10 +64,10 @@ def _snapDependents(options: BaseModel, changedField: str, newValue):
             setattr(options, name, valid)
 
 
-def _drawField(options: BaseModel, name: str, field: FieldInfo):
+def _drawField(options: BaseModel, name: str, field: FieldInfo) -> bool:
     extra = _extra(field)
     if extra.get("hidden") or not _isVisible(options, extra):
-        return
+        return False
 
     label = field.title or name
     value = getattr(options, name)
@@ -100,13 +100,15 @@ def _drawField(options: BaseModel, name: str, field: FieldInfo):
     elif annotation is str:
         _, updated = imgui.input_text(label, value)
     else:
-        return
+        return False
 
-    if updated != value:
+    changed = updated != value
+    if changed:
         _snapDependents(options, name, updated)
         setattr(options, name, updated)
     if field.description:
         imgui.set_item_tooltip(field.description)
+    return changed
 
 
 def drawOptions(options: BaseModel):
@@ -136,16 +138,17 @@ def _drawMaterialEditor(pipeline: AlgorithmPipeline):
         pipeline.editSurface(pipeline.materialId, tuple(rgb), roughness, ior)
 
 
-def drawPipelineControls(pipeline: AlgorithmPipeline):
+def drawPipelineControls(pipeline: AlgorithmPipeline) -> bool:
     options = pipeline.options
     fields = type(options).model_fields
 
     sections: dict[str, list[str]] = {}
     defaultTitle = pipeline.displayName or pipeline.configId
+    changed = False
 
     for name, field in fields.items():
         if isinstance(options, SampleOptions) and name == "accumulate":
-            _drawField(options, name, field)
+            changed |= _drawField(options, name, field)
             continue
         section = _extra(field).get("section", defaultTitle)
         sections.setdefault(section, []).append(name)
@@ -154,8 +157,10 @@ def drawPipelineControls(pipeline: AlgorithmPipeline):
         if not imgui.collapsing_header(title, imgui.TreeNodeFlags_.default_open):
             continue
         for name in names:
-            _drawField(options, name, fields[name])
+            changed |= _drawField(options, name, fields[name])
         if index == 0:
             for line in pipeline.statusLines():
                 imgui.text_unformatted(line)
             _drawMaterialEditor(pipeline)
+
+    return changed
