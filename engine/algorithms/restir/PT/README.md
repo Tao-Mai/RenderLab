@@ -9,3 +9,9 @@ DI pass 产生直接光。PT pass 在当前像素采样间接路径，把历史�
 Cornell Box，Vulkan，48 × 32。连续渲染两帧，第三帧将相机 yaw 增加 1°。三帧的线性 RGB 均值依次为 0.132735、0.133188、0.125033，HDR 和显示纹理的回读均为有限值，并有非零像素。
 
 `temporalReuse`、`spatialReuse` 可独立开关。`minRoughness`、`minDistance` 限定可重连顶点。
+
+## 时域复用消融
+
+在 **Experiment → Temporal reuse ablation** 设置参考 spp 和每组 GPU 秒数。以当前完整光照设置烘焙一张独立路径追踪参考图，再分别从空历史运行两组 ReSTIR PT。两组参数仅在 `temporalReuse` 上有差异。预算在完整帧结束后检查，报告记录实际 GPU 时间、帧数和相对 RMSE。[实验配方](experiments.py)
+
+Cornell Box，Vulkan，48 × 32，4 spp 参考，每组 10 ms GPU 预算。一次 smoke 中两组各用 3 帧，关闭与开启复用分别用时 11.0 ms 和 10.7 ms，相对 RMSE 分别为 0.0267 和 0.0278。这组小预算数据用于检查流程和计量。

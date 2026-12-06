@@ -1,10 +1,13 @@
-from typing import Literal
+from typing import TYPE_CHECKING, Literal
 
 from pydantic import Field, model_validator
 import slangpy as spy
 
 from engine.algorithms.shared.pipeline import AlgorithmPipeline, Options, kU32Mask
 from engine.scene import AssetStore, SceneAssets
+
+if TYPE_CHECKING:
+    from engine.experiment import ExperimentDefinition
 
 
 kReconstructions = ("Weighted", "Uniform", "CrossWeighted", "Primal", "WeightedPoisson")
@@ -85,6 +88,11 @@ class ControlVariates(AlgorithmPipeline):
         self.surfaceMaterials = {}
         self.materialId = ""
         self.pendingMaterial = None
+
+    def experiments(self) -> tuple["ExperimentDefinition", ...]:
+        from engine.algorithms.control_variates.experiments import kMaterialEditExperiment
+
+        return (kMaterialEditExperiment,)
 
     def setScene(self, store: AssetStore, scene: SceneAssets):
         self.reference = None

@@ -36,6 +36,7 @@ class EditorInput:
     def __init__(self, window: spy.Window):
         self.window = window
         self.freeMovement = False
+        self.locked = False
         window.on_keyboard_event = self.onKeyboard
         window.on_mouse_event = self.onMouse
 
@@ -79,6 +80,9 @@ class EditorInput:
             io.add_mouse_button_event(kMouseButtons[event.button], event.is_button_down())
 
     def updateCamera(self, camera: Camera, deltaSeconds: float):
+        if self.locked:
+            return
+
         io = imgui.get_io()
         wasLooking = self.window.cursor_mode == spy.CursorMode.disabled
         inputEnabled = wasLooking or not (io.want_capture_mouse or io.want_capture_keyboard)

@@ -66,3 +66,4 @@ python import_assets.py environmentmap resource/newport_loft.hdr
 - 按住鼠标右键或按 V 进入自由漫游。W/S 前后移动，A/D 左右移动，Q/E 上下移动，Shift 加速，滚轮调整视野。
 - **Camera → Capture** 将当前机位保存到基础场景并设为启动机位。**Load** 可以恢复此前保存的机位。
 - **Minimal Path Tracer → Max bounces** 控制间接弹射次数。**Accumulate** 启用线性 HDR 逐帧平均。Esc 退出时保存渲染设置、窗口尺寸和场景选择。
+- **Experiment** 显示当前管线提供的实验。开始时记录当前机位和视口分辨率，完成后可切换阶段图像、与参考图比较。点击 **Save experiment** 将报告和图像保存到仓库根目录的 `results/`，每次导出创建独立目录。

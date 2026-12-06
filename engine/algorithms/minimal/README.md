@@ -21,3 +21,9 @@
 | 与 C++ Minimal 对照，相同机位、分辨率、4 次间接弹射和 32 样本 | C++ 的 RGB 均值为 0.169903，两幅图的逐通道平均绝对误差为 0.000145。 |
 | Vulkan 与 D3D12，80 × 60 | 两个后端都命中了 Cornell Box 的全部六个子网格，完成了带贴图的 Sponza、preview 场景和仅含 cubemap 的场景渲染。 |
 | 连续采样与历史重置 | 第二帧 HDR 与两帧样本的算术平均一致。改变相机、尺寸或弹射次数后，首帧 HDR 等于本帧样本。关闭再开启累积会从一个样本重新计数。 |
+
+## 运行时实验
+
+在 **Experiment → Path tracing convergence** 设置参考和被测 spp，点击 **Start experiment**。两阶段使用同一机位、分辨率和最大间接弹射次数，参考图从独立的采样序列开始。结果包含累计 GPU 时间、线性 HDR 误差及逐阶段 EXR。[实验配方](experiments.py)
+
+Cornell Box，Vulkan，48 × 32，参考 4 spp，被测 8 spp。两张图分别与独立渲染的目标帧吻合，并明显区别于上一帧。读回导出的 EXR 后重新计算 RMSE，结果与报告一致。

@@ -1,3 +1,5 @@
+#include "preview_color.slang"
+
 [shader("compute")]
 [numthreads(8, 8, 1)]
 void main(
@@ -13,5 +15,5 @@ void main(
         return;
 
     float4 color = inputImage.Load(int3(pixel, 0));
-    outputImage[pixel] = float4(color.rgb / (1.0f + color.rgb), color.a);
+    outputImage[pixel] = float4(toneMapPreview(color.rgb), color.a);
 }

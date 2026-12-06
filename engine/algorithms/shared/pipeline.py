@@ -1,7 +1,7 @@
 from contextlib import nullcontext
 import inspect
 from pathlib import Path
-from typing import ClassVar
+from typing import TYPE_CHECKING, ClassVar
 
 import slangpy as spy
 from pydantic import BaseModel, ConfigDict, Field
@@ -9,6 +9,9 @@ from pydantic import BaseModel, ConfigDict, Field
 from engine.common import kShaderIncludes
 from engine.gpu import GpuProfiler, GpuScene, RayPass, ToneMapPass
 from engine.scene import AssetStore, Camera, SceneAssets
+
+if TYPE_CHECKING:
+    from engine.experiment import ExperimentDefinition
 
 
 kU32Mask = 0xFFFFFFFF
@@ -217,10 +220,25 @@ class AlgorithmPipeline:
     def statusLines(self) -> list[str]:
         return []
 
+    def experiments(self) -> tuple["ExperimentDefinition", ...]:
+        return ()
+
     def execute(self, encoder: spy.CommandEncoder):
         raise NotImplementedError
 
     def render(
+        self,
+        encoder: spy.CommandEncoder,
+        width: int,
+        height: int,
+        camera: Camera,
+        profiler: GpuProfiler | None = None,
+    ) -> spy.Texture:
+        radiance = self.renderRadiance(encoder, width, height, camera, profiler)
+        with self.profile(encoder, "tone_map"):
+            return self.toneMap(encoder, radiance)
+
+    def renderRadiance(
         self,
         encoder: spy.CommandEncoder,
         width: int,
@@ -277,5 +295,4 @@ class AlgorithmPipeline:
             self.historyLength = 0
             self.history = None
 
-        with self.profile(encoder, "tone_map"):
-            return self.toneMap(encoder, self.radiance)
+        return self.radiance

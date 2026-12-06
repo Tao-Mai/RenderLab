@@ -1,8 +1,13 @@
+from typing import TYPE_CHECKING
+
 from pydantic import Field
 import slangpy as spy
 
 from engine.algorithms.restir.DI.pipeline import RestirDirectPass
 from engine.algorithms.shared.pipeline import AlgorithmPipeline, SampleOptions
+
+if TYPE_CHECKING:
+    from engine.experiment import ExperimentDefinition
 
 
 class RestirPtOptions(SampleOptions):
@@ -24,6 +29,11 @@ class RestirPT(AlgorithmPipeline):
     optionsType = RestirPtOptions
     usesVBuffer = True
     reprojectsHistory = True
+
+    def experiments(self) -> tuple["ExperimentDefinition", ...]:
+        from engine.algorithms.restir.PT.experiments import kTemporalReuseExperiment
+
+        return (kTemporalReuseExperiment,)
 
     def loadStages(self):
         self.direct = RestirDirectPass(self)

@@ -1,7 +1,12 @@
+from typing import TYPE_CHECKING
+
 from pydantic import Field
 import slangpy as spy
 
-from engine.algorithms.shared.pipeline import AlgorithmPipeline, SampleOptions
+from engine.algorithms.shared.pipeline import AlgorithmPipeline, SampleOptions, kU32Mask
+
+if TYPE_CHECKING:
+    from engine.experiment import ExperimentDefinition
 
 
 kMaxIndirectBounces = 1 << 16
@@ -24,6 +29,15 @@ class MinimalPathTracer(AlgorithmPipeline):
     optionsType = PathTracerOptions
     usesVBuffer = True
 
+    def __init__(self, device: spy.Device, options: PathTracerOptions, *, sampleOffset: int = 0):
+        super().__init__(device, options)
+        self.sampleOffset = sampleOffset
+
+    def experiments(self) -> tuple["ExperimentDefinition", ...]:
+        from engine.algorithms.minimal.experiments import kConvergenceExperiment
+
+        return (kConvergenceExperiment,)
+
     def loadStages(self):
         self.trace = self.stage("minimal_path_tracer", scene=True, rays=True)
 
@@ -33,5 +47,7 @@ class MinimalPathTracer(AlgorithmPipeline):
             self.extent,
             vbuffer=self.hit,
             outputImage=self.sample,
-            uniforms=self.trace.pack("uniforms", self.options, sampleIndex=self.frameIndex),
+            uniforms=self.trace.pack(
+                "uniforms", self.options, sampleIndex=(self.frameIndex + self.sampleOffset) & kU32Mask
+            ),
         )

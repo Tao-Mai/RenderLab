@@ -1,5 +1,4 @@
 from contextlib import ExitStack
-from dataclasses import dataclass
 import math
 import os
 from pathlib import Path
@@ -11,8 +10,11 @@ from slangpy.ui.imgui_bundle import begin_frame
 
 from engine.algorithms.registry import kPipelineNames
 from engine.algorithms.shared.pipeline import AlgorithmPipeline
+from engine.experiment import ExperimentSession
 from engine.gpu import GpuProfiler
 from engine.scene import Camera, SceneManager
+from engine.ui.actions import EditorActions
+from engine.ui.experiment_ui import ExperimentPanel
 from engine.ui.input import EditorInput
 from engine.ui.pipeline_ui import drawPipelineControls
 
@@ -81,16 +83,6 @@ def resolveDrawData(
     )
 
 
-@dataclass
-class EditorActions:
-    sceneId: str | None = None
-    layerId: str | None = None
-    pipelineName: str | None = None
-    captureCamera: bool = False
-    loadCameraIndex: int | None = None
-    resetPipeline: bool = False
-
-
 class Editor:
     def __init__(self, device: spy.Device, window: spy.Window):
         self.elapsed = 0.0
@@ -130,6 +122,7 @@ class Editor:
 
             self.input = EditorInput(window)
             resources.callback(self.input.close)
+            self.experimentPanel = ExperimentPanel()
 
             self.resources = resources.pop_all()
 
@@ -173,12 +166,15 @@ class Editor:
         builder.dock_builder_finish(dock)
         return dock
 
-    def drawControls(self, scenes: SceneManager, pipeline: AlgorithmPipeline):
+    def drawControls(
+        self, scenes: SceneManager, pipeline: AlgorithmPipeline, session: ExperimentSession
+    ):
         scene = scenes.active
         imgui.set_next_window_dock_id(self.editorDock, imgui.Cond_.always)
         imgui.begin("Editor", None, kWindowFlags)
         imgui.text(f"FPS: {self.fps:.1f}  (GPU: {self.gpuTotalMs:.2f} ms)")
 
+        imgui.begin_disabled(session.running)
         imgui.set_next_item_width(imgui.get_content_region_avail().x)
         if imgui.begin_combo("##Scene", scene.id):
             for sceneId in scenes.sceneIds:
@@ -240,6 +236,9 @@ class Editor:
             self._actions.resetPipeline = True
         imgui.set_item_tooltip("Reset pipeline defaults")
         drawPipelineControls(pipeline)
+        imgui.end_disabled()
+
+        self.experimentPanel.draw(pipeline, session, self._actions)
 
         imgui.end()
 
@@ -250,6 +249,7 @@ class Editor:
         deltaSeconds: float,
         scenes: SceneManager,
         pipeline: AlgorithmPipeline,
+        session: ExperimentSession,
         sceneImage: spy.Texture,
         sceneRect: imgui.internal.ImRect,
         profiler: GpuProfiler | None = None,
@@ -276,9 +276,12 @@ class Editor:
         background.add_rect_filled(
             viewport.pos, viewport.pos + viewport.size, imgui.get_color_u32(imgui.ImVec4(0, 0, 0, 1))
         )
-        background.add_image(kSceneTextureId, sceneRect.min, sceneRect.max)
+        scale = min(sceneRect.get_width() / sceneImage.width, sceneRect.get_height() / sceneImage.height)
+        size = imgui.ImVec2(sceneImage.width * scale, sceneImage.height * scale)
+        origin = (sceneRect.min + sceneRect.max - size) * 0.5
+        background.add_image(kSceneTextureId, origin, origin + size)
 
-        self.drawControls(scenes, pipeline)
+        self.drawControls(scenes, pipeline, session)
         imgui.render()
 
         textures = {imgui.get_io().fonts.tex_id: self.font, kSceneTextureId: sceneImage}

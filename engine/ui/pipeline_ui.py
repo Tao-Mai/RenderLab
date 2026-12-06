@@ -97,6 +97,8 @@ def _drawField(options: BaseModel, name: str, field: FieldInfo):
         else:
             flags = imgui.SliderFlags_.logarithmic if extra.get("log") else 0
             _, updated = imgui.slider_float(label, value, low, high, fmt, flags)
+    elif annotation is str:
+        _, updated = imgui.input_text(label, value)
     else:
         return
 
@@ -105,6 +107,11 @@ def _drawField(options: BaseModel, name: str, field: FieldInfo):
         setattr(options, name, updated)
     if field.description:
         imgui.set_item_tooltip(field.description)
+
+
+def drawOptions(options: BaseModel):
+    for name, field in type(options).model_fields.items():
+        _drawField(options, name, field)
 
 
 def _drawMaterialEditor(pipeline: AlgorithmPipeline):
