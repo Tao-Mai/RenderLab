@@ -1,4 +1,4 @@
-from engine.experiment.definition import (
+from experiment.definition import (
     ExperimentContext,
     ExperimentDefinition,
     ExperimentStage,
@@ -6,18 +6,19 @@ from engine.experiment.definition import (
     ImageEvaluator,
     StageProgress,
 )
-from engine.experiment.metrics import ImageMetrics, computeMetrics, evaluateImage
-from engine.experiment.results import (
+from experiment.metrics import ImageMetrics, computeMetrics, evaluateImage
+from experiment.results import (
     Checkpoint,
     ExperimentResult,
     StageResult,
     createExperimentResult,
     kExperimentRoot,
+    loadExperiment,
     saveExperiment,
     writeExr,
     writePreview,
 )
-from engine.experiment.session import ExperimentSession, RunStatus
+from experiment.session import ExperimentSession, RunStatus
 
 __all__ = [
     "Checkpoint",
@@ -36,6 +37,7 @@ __all__ = [
     "createExperimentResult",
     "evaluateImage",
     "kExperimentRoot",
+    "loadExperiment",
     "saveExperiment",
     "writeExr",
     "writePreview",

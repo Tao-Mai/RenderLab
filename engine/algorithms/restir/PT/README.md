@@ -12,6 +12,6 @@ Cornell Box，Vulkan，48 × 32。连续渲染两帧，第三帧将相机 yaw �
 
 ## 时域复用消融
 
-在 **Experiment → Temporal reuse ablation** 设置参考 spp 和每组 GPU 秒数。以当前完整光照设置烘焙一张独立路径追踪参考图，再分别从空历史运行两组 ReSTIR PT。两组参数仅在 `temporalReuse` 上有差异。预算在完整帧结束后检查，报告记录实际 GPU 时间、帧数和相对 RMSE。[实验配方](experiments.py)
+在仓库根目录运行 `python -m experiment --pipeline RestirPT`。用 `--settings` 指定包含 `referenceSpp` 和 `gpuSeconds` 的 JSON 文件。以配置中的完整光照设置生成独立路径追踪参考图，再分别从空历史运行两组 ReSTIR PT。两组参数仅在 `temporalReuse` 上有差异。预算在完整帧结束后检查，报告记录实际 GPU 时间、帧数和相对 RMSE。 [实验配方](../../../../experiment/restir_pt.py)
 
 Cornell Box，Vulkan，48 × 32，4 spp 参考，每组 10 ms GPU 预算。一次 smoke 中两组各用 3 帧，关闭与开启复用分别用时 11.0 ms 和 10.7 ms，相对 RMSE 分别为 0.0267 和 0.0278。这组小预算数据用于检查流程和计量。

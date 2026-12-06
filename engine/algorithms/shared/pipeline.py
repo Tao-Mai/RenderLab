@@ -1,7 +1,7 @@
 from contextlib import nullcontext
 import inspect
 from pathlib import Path
-from typing import TYPE_CHECKING, ClassVar
+from typing import ClassVar
 
 import slangpy as spy
 from pydantic import BaseModel, ConfigDict, Field
@@ -9,9 +9,6 @@ from pydantic import BaseModel, ConfigDict, Field
 from engine.common import kShaderIncludes
 from engine.gpu import GpuProfiler, GpuScene, RayPass, ToneMapPass
 from engine.scene import AssetStore, Camera, SceneAssets
-
-if TYPE_CHECKING:
-    from engine.experiment import ExperimentDefinition
 
 
 kU32Mask = 0xFFFFFFFF
@@ -242,11 +239,12 @@ class AlgorithmPipeline:
     def statusLines(self) -> list[str]:
         return []
 
-    def experiments(self) -> tuple["ExperimentDefinition", ...]:
-        return ()
-
     def execute(self, encoder: spy.CommandEncoder):
         raise NotImplementedError
+
+    def prepareScene(self):
+        if self.scene.updateTransforms():
+            self.resetAccumulation()
 
     def render(
         self,

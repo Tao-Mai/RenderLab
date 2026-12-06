@@ -22,7 +22,6 @@ from engine.scene import (
     SamplerAsset,
     SceneAssets,
     SceneLight,
-    SceneObject,
     StandardMaterial,
     TextureAsset,
 )
@@ -86,14 +85,13 @@ class InstanceData:
 
     def addMesh(
         self,
-        obj: SceneObject,
+        model: np.ndarray,
         mesh: MeshAsset,
         span: MeshSpan,
         structures: list[spy.AccelerationStructure],
         materials: MaterialTable,
         materialAssets: dict[str, StandardMaterial],
     ):
-        model = obj.transform.matrix().to_numpy()
         matrixIndex = len(self.matrices)
         self.matrices.append(model)
 
@@ -206,6 +204,10 @@ class GpuScene:
         aspectRatio: float,
     ):
         self.device = device
+        self._session = session
+        self._sceneAssets = scene
+        self._transforms = scene.transforms
+        self._emissiveField = reflection.lightCollection.triangleData
         self.parameters = device.create_shader_object(reflection.type_layout.element_type_layout)
         self._fields = spy.ShaderCursor(self.parameters)
         self.cameraData = self._fields.camera.data
@@ -215,8 +217,8 @@ class GpuScene:
 
         self._initMaterials(reflection, store, scene)
         self._initLights(reflection, scene)
-        instances, geometry = self._initGeometry(reflection, store, scene)
-        self._initEmissiveLights(session, reflection, instances, geometry)
+        self._instances, self._geometryBindings = self._initGeometry(reflection, store, scene)
+        self._initEmissiveLights()
 
     def _initMaterials(self, reflection: spy.ReflectionCursor, store: AssetStore, scene: SceneAssets):
         encoder = self.device.create_command_encoder()
@@ -250,11 +252,10 @@ class GpuScene:
     ) -> tuple[InstanceData, dict[str, spy.Buffer]]:
         self.geometry = SceneGeometry(self.device, store, scene)
         instances = InstanceData()
-        worldBounds = []
 
-        for obj in scene.objects:
+        for obj, transform in zip(scene.objects, self._transforms, strict=True):
             instances.addMesh(
-                obj,
+                transform.matrix().to_numpy(),
                 scene.meshes[obj.meshId],
                 self.geometry.spans[obj.meshId],
                 self.geometry.blas[obj.meshId],
@@ -262,20 +263,9 @@ class GpuScene:
                 scene.materials,
             )
 
-            bounds = scene.meshes[obj.meshId].bounds
-            low, high = np.asarray(bounds.min), np.asarray(bounds.max)
-            transform = instances.matrices[-1]
-            center = transform[:3, :3] @ ((low + high) * 0.5) + transform[:3, 3]
-            radius = np.abs(transform[:3, :3]) @ ((high - low) * 0.5)
-            worldBounds.extend((center - radius, center + radius))
-
-        bounds = np.asarray(worldBounds or [[0, 0, 0]])
-        low, high = bounds.min(axis=0), bounds.max(axis=0)
-        self.center = spy.float3(*((low + high) * 0.5))
-        self.radius = float(np.linalg.norm(high - low) * 0.5)
-
         self._fields.rtAccel = buildTopLevel(self.device, instances.descriptors)
         matrices = np.asarray(instances.matrices or [np.eye(4)], dtype=np.float32)
+        self._updateBounds(matrices)
 
         instanceBuffer = structuredBufferCursor(
             self.device, reflection.geometryInstances, len(instances.records)
@@ -291,7 +281,8 @@ class GpuScene:
             "indexData": self.geometry.indices,
         }
         self._fields.write(geometry)
-        self._fields.prevWorldMatrices = geometry["worldMatrices"]
+        self._previousWorldMatrices = geometry["worldMatrices"]
+        self._fields.prevWorldMatrices = self._previousWorldMatrices
         self._fields.inverseTransposeWorldMatrices = uploadArray(
             self.device,
             np.linalg.inv(matrices).transpose(0, 2, 1),
@@ -299,13 +290,23 @@ class GpuScene:
         )
         return instances, geometry
 
-    def _initEmissiveLights(
-        self,
-        session: spy.SlangSession,
-        reflection: spy.ReflectionCursor,
-        instances: InstanceData,
-        geometry: dict[str, spy.Buffer],
-    ):
+    def _updateBounds(self, matrices: np.ndarray):
+        scene = self._sceneAssets
+        worldBounds = []
+        for obj, transform in zip(scene.objects, matrices):
+            bounds = scene.meshes[obj.meshId].bounds
+            low, high = np.asarray(bounds.min), np.asarray(bounds.max)
+            center = transform[:3, :3] @ ((low + high) * 0.5) + transform[:3, 3]
+            radius = np.abs(transform[:3, :3]) @ ((high - low) * 0.5)
+            worldBounds.extend((center - radius, center + radius))
+
+        bounds = np.asarray(worldBounds or [[0, 0, 0]])
+        low, high = bounds.min(axis=0), bounds.max(axis=0)
+        self.center = spy.float3(*((low + high) * 0.5))
+        self.radius = float(np.linalg.norm(high - low) * 0.5)
+
+    def _initEmissiveLights(self):
+        instances = self._instances
         offsets = np.asarray(instances.lightOffsets or [kInvalidLightIndex], dtype=np.uint32)
         self._fields.lightCollection.perMeshInstanceOffset = uploadArray(
             self.device, offsets, "perMeshInstanceOffset"
@@ -313,11 +314,46 @@ class GpuScene:
         self._fields.lightCollection.triangleCount = instances.triangleCount
         self._fields.lightCollection.triangleData = buildEmissiveTriangles(
             self.device,
-            session,
-            reflection.lightCollection.triangleData,
+            self._session,
+            self._emissiveField,
             instances,
-            geometry,
+            self._geometryBindings,
         )
+
+    def updateTransforms(self) -> bool:
+        current = self._geometryBindings["worldMatrices"]
+        if self._previousWorldMatrices is not current:
+            self._fields.prevWorldMatrices = current
+            self._previousWorldMatrices = current
+
+        transforms = self._sceneAssets.transforms
+        if transforms is self._transforms:
+            return False
+
+        matrices = np.asarray([transform.matrix().to_numpy() for transform in transforms], dtype=np.float32)
+        instances = self._instances
+        descriptors = [
+            {**descriptor, "transform": spy.float3x4(np.ascontiguousarray(matrices[record["globalMatrixID"], :3]))}
+            for descriptor, record in zip(instances.descriptors, instances.records, strict=True)
+        ]
+        acceleration = buildTopLevel(self.device, descriptors)
+        worldMatrices = uploadArray(self.device, matrices, "worldMatrices")
+        normals = uploadArray(
+            self.device, np.linalg.inv(matrices).transpose(0, 2, 1), "inverseTransposeWorldMatrices"
+        )
+        geometry = {**self._geometryBindings, "worldMatrices": worldMatrices}
+        if instances.emissiveMeshes:
+            self._fields.lightCollection.triangleData = buildEmissiveTriangles(
+                self.device, self._session, self._emissiveField, instances, geometry
+            )
+
+        self._fields.rtAccel = acceleration
+        self._fields.worldMatrices = worldMatrices
+        self._fields.inverseTransposeWorldMatrices = normals
+        self._geometryBindings = geometry
+        self._transforms = transforms
+        self._updateBounds(matrices)
+        return True
 
     def updateMaterial(self, material: StandardMaterial):
         self._fields.materials.materialData = self.materials.updateMaterial(self.device, material)

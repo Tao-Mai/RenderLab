@@ -5,7 +5,7 @@ from typing import Callable, Generator
 
 import numpy as np
 
-from engine.experiment.definition import (
+from experiment.definition import (
     ExperimentContext,
     ExperimentDefinition,
     ExperimentStage,
@@ -14,7 +14,7 @@ from engine.experiment.definition import (
     SettingsT,
     StageProgress,
 )
-from engine.experiment.results import Checkpoint, ExperimentResult, StageResult, createExperimentResult
+from experiment.results import Checkpoint, ExperimentResult, StageResult, createExperimentResult
 
 
 class RunStatus(Enum):

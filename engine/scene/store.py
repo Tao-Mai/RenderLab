@@ -12,6 +12,7 @@ from pydantic import Field
 from engine.common import AssetBase, AssetModel, Float3, Float4, readJson, writeJson
 from engine.scene.camera import Camera
 from engine.scene.material import TextureBinding
+from physics import PhysicsDesc
 
 
 kVertexFloats = 12
@@ -155,6 +156,7 @@ class SceneObject(AssetModel):
     name: str
     meshId: str
     transform: Transform
+    physics: PhysicsDesc | None
 
 
 class SceneLight(AssetModel):

@@ -2,11 +2,11 @@ from typing import Generator
 
 from pydantic import Field
 
-from engine.algorithms.minimal.reference import kDefaultReferenceSpp, kReferenceStage, referenceStage
+from experiment.reference import kDefaultReferenceSpp, kReferenceStage, referenceStage
 from engine.algorithms.restir.PT.pipeline import RestirPT, RestirPtOptions
-from engine.algorithms.shared.experiments import kMaxExperimentSpp, pipelineStage, timeBudget
+from experiment.shared import kMaxExperimentSpp, pipelineStage, timeBudget
 from engine.algorithms.shared.pipeline import Options
-from engine.experiment import ExperimentContext, ExperimentDefinition, ExperimentStage, evaluateImage
+from experiment import ExperimentContext, ExperimentDefinition, ExperimentStage, evaluateImage
 
 
 kTimeCheckpoints = 10

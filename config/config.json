@@ -6,7 +6,7 @@
         "title": "RenderLab"
     },
     "scene": {
-        "initialScene": "cornell_box",
+        "initialScene": "physics_demo",
         "layerSelections": {
             "sponza": "sponza_500"
         }
@@ -106,5 +106,14 @@
                 "roughnessThreshold": 0.2
             }
         }
+    },
+    "physics": {
+        "gravity": [
+            0.0,
+            -9.81,
+            0.0
+        ],
+        "stepSeconds": 0.016666666666666666,
+        "maxSubsteps": 4
     }
 }

@@ -1,7 +1,7 @@
+from dataclasses import dataclass
+
 from imgui_bundle import imgui
 import slangpy as spy
-
-from engine.scene.camera import Camera
 
 
 kKeyNames = {
@@ -32,11 +32,18 @@ kCursorShapes = {
 }
 
 
+@dataclass(frozen=True)
+class CameraNavigation:
+    mouseDelta: tuple[float, float]
+    scroll: float
+    movement: tuple[int, int, int]
+    sprint: bool
+
+
 class EditorInput:
     def __init__(self, window: spy.Window):
         self.window = window
         self.freeMovement = False
-        self.locked = False
         window.on_keyboard_event = self.onKeyboard
         window.on_mouse_event = self.onMouse
 
@@ -79,10 +86,7 @@ class EditorInput:
         elif event.button in kMouseButtons:
             io.add_mouse_button_event(kMouseButtons[event.button], event.is_button_down())
 
-    def updateCamera(self, camera: Camera, deltaSeconds: float):
-        if self.locked:
-            return
-
+    def cameraNavigation(self) -> CameraNavigation | None:
         io = imgui.get_io()
         wasLooking = self.window.cursor_mode == spy.CursorMode.disabled
         inputEnabled = wasLooking or not (io.want_capture_mouse or io.want_capture_keyboard)
@@ -96,7 +100,7 @@ class EditorInput:
 
         if not looking:
             self.window.cursor_shape = kCursorShapes.get(imgui.get_mouse_cursor(), spy.CursorShape.arrow)
-            return
+            return None
 
         held = imgui.is_key_down
         movement = (
@@ -105,4 +109,4 @@ class EditorInput:
             held(imgui.Key.e) - held(imgui.Key.q),
         )
         delta = (io.mouse_delta.x, io.mouse_delta.y) if wasLooking else (0.0, 0.0)
-        camera.navigate(delta, io.mouse_wheel, movement, io.key_shift, deltaSeconds)
+        return CameraNavigation(delta, io.mouse_wheel, movement, io.key_shift)

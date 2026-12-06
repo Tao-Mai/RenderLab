@@ -4,10 +4,10 @@ from typing import Generator, Literal
 from pydantic import Field
 
 from engine.algorithms.control_variates.pipeline import ControlOptions, ControlVariates
-from engine.algorithms.minimal.reference import kDefaultReferenceSpp, kReferenceStage, referenceStage
-from engine.algorithms.shared.experiments import kMaxExperimentSpp, pipelineStage, sampleBudget
+from experiment.reference import kDefaultReferenceSpp, kReferenceStage, referenceStage
+from experiment.shared import kMaxExperimentSpp, pipelineStage, sampleBudget
 from engine.algorithms.shared.pipeline import Options
-from engine.experiment import ExperimentContext, ExperimentDefinition, ExperimentStage, evaluateImage
+from experiment import ExperimentContext, ExperimentDefinition, ExperimentStage, evaluateImage
 from engine.scene import StandardMaterial
 
 

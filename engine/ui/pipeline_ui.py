@@ -111,11 +111,6 @@ def _drawField(options: BaseModel, name: str, field: FieldInfo) -> bool:
     return changed
 
 
-def drawOptions(options: BaseModel):
-    for name, field in type(options).model_fields.items():
-        _drawField(options, name, field)
-
-
 def _drawMaterialEditor(pipeline: AlgorithmPipeline):
     if not getattr(pipeline, "canEditMaterials", False):
         return

@@ -1,7 +1,7 @@
 from typing import Any, Callable
 
 from engine.algorithms.shared.pipeline import AlgorithmPipeline
-from engine.experiment import (
+from experiment import (
     ExperimentContext,
     ExperimentStage,
     FrameProgress,

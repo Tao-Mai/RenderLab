@@ -10,8 +10,8 @@ from uuid import uuid4
 import numpy as np
 from pydantic import BaseModel
 
-from engine.common import kProjectRoot, writeJson
-from engine.experiment.definition import ExperimentContext, ExperimentDefinition
+from engine.common import kProjectRoot, readJson, writeJson
+from experiment.definition import ExperimentContext, ExperimentDefinition
 
 
 kExperimentRoot = kProjectRoot / "results"
@@ -144,3 +144,28 @@ def saveExperiment(result: ExperimentResult) -> Path:
         })
         output.rename(directory)
     return directory
+
+
+def loadExperiment(directory: Path) -> ExperimentResult:
+    import OpenEXR
+
+    directory = directory.resolve()
+    report = readJson(directory / "report.json")
+    name = report.pop("experiment")
+    pipelineId = report.pop("pipeline")
+    stages = report.pop("stages")
+    result = ExperimentResult(name, pipelineId, report)
+    for entry in stages:
+        image = (directory / entry["image"]).resolve()
+        if image.parent != directory or image.suffix != ".exr":
+            raise ValueError(f"Invalid image path in experiment report: {entry['image']!r}")
+        with OpenEXR.File(str(image)) as file:
+            rgb = file.channels()["RGB"].pixels
+            pixels = np.ones((*rgb.shape[:2], 4), dtype=np.float32)
+            pixels[..., :3] = rgb
+        stage = StageResult(
+            entry["name"], entry["reference"], entry["metadata"], entry["setupSeconds"],
+            [Checkpoint(**checkpoint) for checkpoint in entry["checkpoints"]], pixels,
+        )
+        result.stages[stage.name] = stage
+    return result

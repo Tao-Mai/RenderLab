@@ -1,15 +1,4 @@
 from dataclasses import dataclass
-from typing import Any
-
-from pydantic import BaseModel
-
-from engine.experiment import ExperimentDefinition
-
-
-@dataclass(frozen=True)
-class StartExperiment:
-    definition: ExperimentDefinition[Any, Any]
-    settings: BaseModel
 
 
 @dataclass
@@ -23,6 +12,6 @@ class EditorActions:
     loadCameraIndex: int | None = None
     resetPipeline: bool = False
     pipelineOptionsChanged: bool = False
-    startExperiment: StartExperiment | None = None
-    cancelExperiment: bool = False
-    saveExperiment: bool = False
+    togglePhysics: bool = False
+    stepPhysics: bool = False
+    resetPhysics: bool = False

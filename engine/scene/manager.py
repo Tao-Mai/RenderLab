@@ -1,6 +1,7 @@
 from typing import TYPE_CHECKING
 
 from engine.scene.material import StandardMaterial
+from engine.scene.simulation import SceneSimulation
 from engine.scene.store import (
     AssetStore,
     EnvironmentAsset,
@@ -10,6 +11,7 @@ from engine.scene.store import (
     SceneLayerAsset,
     TextureAsset,
 )
+from physics import PhysicsSettings
 
 if TYPE_CHECKING:
     from engine.config import SceneConfig
@@ -35,6 +37,7 @@ class SceneAssets:
             parts.append(self.layer)
 
         self.objects = [obj for part in parts for obj in part.objects]
+        self.transforms = tuple(obj.transform for obj in self.objects)
         self.lights = [light for part in parts for light in part.analyticLights]
 
         self.meshes: dict[str, MeshAsset] = {
@@ -63,9 +66,10 @@ class SceneAssets:
 
 
 class SceneManager:
-    def __init__(self, store: AssetStore, settings: "SceneConfig"):
+    def __init__(self, store: AssetStore, settings: "SceneConfig", physicsSettings: PhysicsSettings):
         self.store = store
         self.settings = settings
+        self.physicsSettings = physicsSettings
 
         self.layers: dict[str, list[SceneLayerAsset]] = {}
         for layer in store.all(SceneLayerAsset):
@@ -86,20 +90,25 @@ class SceneManager:
         if selection is not None:
             layerId = selection
 
-        self.active = SceneAssets(self.store, sceneId, layerId)
+        self._setActive(SceneAssets(self.store, sceneId, layerId))
         self.settings.initialScene = sceneId
 
     def setLayer(self, layerId: str):
         scene = self.active
         updated = SceneAssets(self.store, scene.id, layerId)
         updated.camera = scene.camera
-        self.active = updated
+        self._setActive(updated)
 
         selections = self.settings.layerSelections
         if layerId:
             selections[scene.id] = layerId
         else:
             selections.pop(scene.id, None)
+
+    def _setActive(self, scene: SceneAssets):
+        simulation = SceneSimulation(scene, self.physicsSettings)
+        self.active = scene
+        self.simulation = simulation
 
     def captureCamera(self):
         scene = self.active

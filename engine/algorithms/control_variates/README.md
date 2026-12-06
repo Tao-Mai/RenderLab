@@ -12,6 +12,6 @@ Cornell Box，Vulkan，48 × 32。连续渲染两帧，第三帧将相机 yaw �
 
 ## 材质重渲染实验
 
-在 **Experiment → Material re-rendering** 设置材质 ID、新粗糙度、重建方法和各阶段 spp。留空 ID 时选择场景中首个粗糙度可编辑的非发光材质。配方先为编辑后的材质生成路径追踪参考，然后用原材质采集控制图，在同一 Control Variates 实例上应用编辑并继续采样。报告分别记录控制图和编辑阶段的 GPU 时间、样本数及材质变化。[实验配方](experiments.py)
+在仓库根目录运行 `python -m experiment --pipeline ImageSpaceControlVariates`。通过 `--settings` 提供材质 ID、新粗糙度、重建方法和各阶段 spp。留空 ID 时选择场景中首个粗糙度可编辑的非发光材质。配方先为编辑后的材质生成路径追踪参考，然后用原材质采集控制图，在同一 Control Variates 实例上应用编辑并继续采样。报告分别记录控制图和编辑阶段的 GPU 时间、样本数及材质变化。 [实验配方](../../../experiment/control_variates.py)
 
 Cornell Box，Vulkan，48 × 32。一次 smoke 将粗糙度从 1.0 改为 0.35。控制图在 4 spp 完成，编辑后在 8 spp 完成，以 4 spp 图像为参考的相对 RMSE 为 0.330。检查确认运行使用了独立材质副本，场景材质仍为 1.0。

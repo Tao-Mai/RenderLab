@@ -22,8 +22,8 @@
 | Vulkan 与 D3D12，80 × 60 | 两个后端都命中了 Cornell Box 的全部六个子网格，完成了带贴图的 Sponza、preview 场景和仅含 cubemap 的场景渲染。 |
 | 连续采样与历史重置 | 第二帧 HDR 与两帧样本的算术平均一致。改变相机、尺寸或弹射次数后，首帧 HDR 等于本帧样本。关闭再开启累积会从一个样本重新计数。 |
 
-## 运行时实验
+## 收敛实验
 
-在 **Experiment → Path tracing convergence** 设置参考和被测 spp，点击 **Start experiment**。两阶段使用同一机位、分辨率和最大间接弹射次数，参考图从独立的采样序列开始。结果包含累计 GPU 时间、线性 HDR 误差及逐阶段 EXR。[实验配方](experiments.py)
+在仓库根目录运行 `python -m experiment --pipeline Minimal`。用 `--settings` 指定包含 `referenceSpp` 和 `targetSpp` 的 JSON 文件。两阶段使用同一机位、分辨率和最大间接弹射次数，参考图从独立的采样序列开始。结果包含累计 GPU 时间、线性 HDR 误差及逐阶段 EXR。 [实验配方](../../../experiment/minimal.py)
 
 Cornell Box，Vulkan，48 × 32，参考 4 spp，被测 8 spp。两张图分别与独立渲染的目标帧吻合，并明显区别于上一帧。读回导出的 EXR 后重新计算 RMSE，结果与报告一致。

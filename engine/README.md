@@ -67,4 +67,3 @@ python import_assets.py environmentmap resource/newport_loft.hdr
 - **Camera → Capture** 将当前机位保存到基础场景并设为启动机位。**Load** 可以恢复此前保存的机位。
 - `editor.width` 和 `editor.height` 设置主窗口尺寸。`renderer.width` 和 `renderer.height` 设置渲染分辨率，使用 `--config` 时也须提供这两个字段。两组尺寸均在启动时读取。
 - **Minimal Path Tracer → Max bounces** 控制间接弹射次数。**Accumulate** 启用线性 HDR 逐帧平均。Esc 退出时保存渲染设置和场景选择。
-- **Experiment** 显示当前管线提供的实验。开始时记录当前机位和渲染分辨率，完成后可切换阶段图像、与参考图比较。点击 **Save experiment** 将报告和图像保存到仓库根目录的 `results/`，每次导出创建独立目录。

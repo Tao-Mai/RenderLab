@@ -10,11 +10,9 @@ from slangpy.ui.imgui_bundle import begin_frame
 
 from engine.algorithms.registry import kPipelineNames
 from engine.algorithms.shared.pipeline import AlgorithmPipeline
-from engine.experiment import ExperimentSession
 from engine.gpu import GpuProfiler
-from engine.scene import Camera, SceneManager
+from engine.scene import SceneManager
 from engine.ui.actions import EditorActions
-from engine.ui.experiment_ui import ExperimentPanel
 from engine.ui.input import EditorInput
 from engine.ui.pipeline_ui import drawPipelineControls
 
@@ -84,7 +82,8 @@ def resolveDrawData(
 
 
 class Editor:
-    def __init__(self, device: spy.Device, window: spy.Window):
+    def __init__(self, device: spy.Device, window: spy.Window, displaySize: tuple[int, int]):
+        self._displaySize = displaySize
         self.elapsed = 0.0
         self.frames = 0
         self.fps = 0.0
@@ -122,7 +121,6 @@ class Editor:
 
             self.input = EditorInput(window)
             resources.callback(self.input.close)
-            self.experimentPanel = ExperimentPanel()
 
             self.resources = resources.pop_all()
 
@@ -134,11 +132,10 @@ class Editor:
         self._actions = EditorActions()
         return actions
 
-    def beginFrame(self, target: spy.Texture, deltaSeconds: float, camera: Camera):
-        width, height = target.width, target.height
+    def beginFrame(self, deltaSeconds: float):
+        width, height = self._displaySize
         self.ui.begin_frame(width, height)
         begin_frame(width, height, deltaSeconds)
-        self.input.updateCamera(camera, deltaSeconds)
 
     def dockPanels(self) -> int:
         viewport = imgui.get_main_viewport()
@@ -163,15 +160,12 @@ class Editor:
         builder.dock_builder_finish(dock)
         return dock
 
-    def drawControls(
-        self, scenes: SceneManager, pipeline: AlgorithmPipeline, session: ExperimentSession
-    ):
+    def drawControls(self, scenes: SceneManager, pipeline: AlgorithmPipeline):
         scene = scenes.active
         imgui.set_next_window_dock_id(self.editorDock, imgui.Cond_.always)
         imgui.begin("Editor", None, kWindowFlags)
         imgui.text(f"FPS: {self.fps:.1f}  (GPU: {self.gpuTotalMs:.2f} ms)")
 
-        imgui.begin_disabled(session.running)
         imgui.set_next_item_width(imgui.get_content_region_avail().x)
         if imgui.begin_combo("##Scene", scene.id):
             for sceneId in scenes.sceneIds:
@@ -214,6 +208,14 @@ class Editor:
                 imgui.end_combo()
             imgui.end_disabled()
 
+        simulation = scenes.simulation
+        if simulation.hasDynamicBodies and imgui.collapsing_header("Physics"):
+            self._actions.togglePhysics = imgui.button("Pause" if simulation.playing else "Play")
+            imgui.same_line()
+            self._actions.stepPhysics = imgui.button("Step")
+            imgui.same_line()
+            self._actions.resetPhysics = imgui.button("Reset##Physics")
+
         if self.gpuTimings and imgui.collapsing_header(
             f"GPU Timings ({self.gpuTotalMs:.2f} ms)###GpuTimings"
         ):
@@ -233,9 +235,6 @@ class Editor:
             self._actions.resetPipeline = True
         imgui.set_item_tooltip("Reset pipeline defaults")
         self._actions.pipelineOptionsChanged = drawPipelineControls(pipeline)
-        imgui.end_disabled()
-
-        self.experimentPanel.draw(pipeline, session, self._actions)
 
         imgui.end()
 
@@ -246,7 +245,6 @@ class Editor:
         deltaSeconds: float,
         scenes: SceneManager,
         pipeline: AlgorithmPipeline,
-        session: ExperimentSession,
         sceneImage: spy.Texture,
         profiler: GpuProfiler | None = None,
     ):
@@ -279,7 +277,7 @@ class Editor:
         origin = (sceneRect.min + sceneRect.max - size) * 0.5
         background.add_image(kSceneTextureId, origin, origin + size)
 
-        self.drawControls(scenes, pipeline, session)
+        self.drawControls(scenes, pipeline)
         imgui.render()
 
         textures = {imgui.get_io().fonts.tex_id: self.font, kSceneTextureId: sceneImage}

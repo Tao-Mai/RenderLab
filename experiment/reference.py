@@ -1,8 +1,8 @@
 from typing import Any
 
 from engine.algorithms.minimal.pipeline import MinimalPathTracer, PathTracerOptions
-from engine.algorithms.shared.experiments import pipelineStage, sampleBudget
-from engine.experiment import ExperimentContext, ExperimentStage
+from experiment.shared import pipelineStage, sampleBudget
+from experiment import ExperimentContext, ExperimentStage
 from engine.scene import SceneAssets
 
 

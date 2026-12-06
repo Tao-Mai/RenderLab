@@ -359,7 +359,7 @@ def saveScene(
             )
         meshId, corners = meshes[index]
         world = np.diag([scale, scale, scale, 1]) @ instance.world
-        objects.append(SceneObject(name=instance.name, meshId=meshId, transform=transform(world)))
+        objects.append(SceneObject(name=instance.name, meshId=meshId, transform=transform(world), physics=None))
         bounds.append(corners @ world[:3, :3].T + world[:3, 3])
 
     corners = np.concatenate(bounds)
