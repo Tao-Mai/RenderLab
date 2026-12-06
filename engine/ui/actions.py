@@ -12,6 +12,3 @@ class EditorActions:
     loadCameraIndex: int | None = None
     resetPipeline: bool = False
     pipelineOptionsChanged: bool = False
-    togglePhysics: bool = False
-    stepPhysics: bool = False
-    resetPhysics: bool = False

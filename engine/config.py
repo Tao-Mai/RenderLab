@@ -4,7 +4,6 @@ from typing import Any
 from pydantic import BaseModel, ConfigDict, Field, PrivateAttr
 
 from engine.common import readJson, writeJson
-from physics import PhysicsSettings
 
 
 class EditorConfig(BaseModel):
@@ -38,7 +37,6 @@ class EngineConfig(BaseModel):
     editor: EditorConfig
     scene: SceneConfig
     renderer: RendererConfig
-    physics: PhysicsSettings
 
     _path: Path = PrivateAttr()
     _original: dict = PrivateAttr()

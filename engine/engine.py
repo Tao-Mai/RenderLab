@@ -50,7 +50,7 @@ class Engine:
             vsync=True,
         )
 
-        self.sceneManager = SceneManager(AssetStore(self.config.assetRoot), self.config.scene, self.config.physics)
+        self.sceneManager = SceneManager(AssetStore(self.config.assetRoot), self.config.scene)
         self.pipeline = createPipeline(
             self.device,
             self.renderer.pipelines,
@@ -102,24 +102,13 @@ class Engine:
             self.pipeline.updateResources()
 
     def _updateFrame(self, dt: float):
-        actions = self.editor.takeActions()
-        self._applyActions(actions)
+        self._applyActions(self.editor.takeActions())
 
         navigation = self.editor.input.cameraNavigation()
         if navigation is not None:
             self.sceneManager.active.camera.navigate(
                 navigation.mouseDelta, navigation.scroll, navigation.movement, navigation.sprint, dt
             )
-
-        simulation = self.sceneManager.simulation
-        if actions.resetPhysics:
-            simulation.reset()
-        elif actions.stepPhysics:
-            simulation.stepOnce()
-        else:
-            if actions.togglePhysics:
-                simulation.togglePlayback()
-            simulation.advance(dt)
 
     def renderFrame(self, target: spy.Texture, dt: float):
         self.profiler.beginFrame()
@@ -159,7 +148,6 @@ class Engine:
             self.device.hot_reload_check()
             if len(self.inFlight) == kMaxFramesInFlight:
                 self.device.wait_for_submit(self.inFlight.popleft())
-            self.pipeline.prepareScene()
 
             target = self.surface.acquire_next_image()
             self.renderFrame(target, dt)

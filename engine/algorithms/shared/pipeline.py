@@ -242,10 +242,6 @@ class AlgorithmPipeline:
     def execute(self, encoder: spy.CommandEncoder):
         raise NotImplementedError
 
-    def prepareScene(self):
-        if self.scene.updateTransforms():
-            self.resetAccumulation()
-
     def render(
         self,
         encoder: spy.CommandEncoder,

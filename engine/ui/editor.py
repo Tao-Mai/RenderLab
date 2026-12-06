@@ -208,14 +208,6 @@ class Editor:
                 imgui.end_combo()
             imgui.end_disabled()
 
-        simulation = scenes.simulation
-        if simulation.hasDynamicBodies and imgui.collapsing_header("Physics"):
-            self._actions.togglePhysics = imgui.button("Pause" if simulation.playing else "Play")
-            imgui.same_line()
-            self._actions.stepPhysics = imgui.button("Step")
-            imgui.same_line()
-            self._actions.resetPhysics = imgui.button("Reset##Physics")
-
         if self.gpuTimings and imgui.collapsing_header(
             f"GPU Timings ({self.gpuTotalMs:.2f} ms)###GpuTimings"
         ):

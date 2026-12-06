@@ -23,7 +23,7 @@ def main() -> int:
         pipelines = config.bindPipelines(PipelineConfigs)
         pipelineId = args.pipeline or pipelineName(config.renderer.pipeline)
         store = AssetStore(config.assetRoot)
-        scene = SceneManager(store, config.scene, config.physics).active
+        scene = SceneManager(store, config.scene).active
         request = ExperimentRequest(
             assetRoot=store.root,
             sceneId=scene.id,

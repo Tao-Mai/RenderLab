@@ -45,6 +45,5 @@ python -m experiment --pipeline Minimal
 | [Python 使用说明](engine/README.md) | 依赖安装、启动命令、资产导入与目录结构 |
 | [功能清单](docs/Feature.md) | 路径追踪和编辑器功能 |
 | [项目架构](docs/Architecture.md) | 场景、资产、渲染器与编辑器的职责 |
-| [物理仿真](physics/README.md) | 刚体配置、固定步进与渲染同步 |
 | [材质工作流](docs/Material.md) | MR / SG 材质求值、统一 BRDF |
 | [原生 Python 场景](docs/Pyscene.md) | 导入 `.pyscene`、场景 API 与 RTPM 资产 |
